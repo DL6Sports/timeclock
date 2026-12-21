@@ -1,13 +1,14 @@
 // ─────────── Manage ───────────
 function viewManage() {
   var items = [['live', 'Live & Team'], ['staff', 'Staff'], ['requests', 'Fix Requests'], ['export', 'Export / Payroll']];
-  if (isAdmin()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['settings', 'Settings'], ['audit', 'Audit Log'], ['data', 'Data & Links']]);
+  if (isAdm()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['links', 'Links']]);
+  if (isAdmin()) items = items.concat([['audit', 'Audit Log'], ['data', 'Data'], ['settings', 'Settings']]);
   $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return '<button data-m="' + i[0] + '" class="' + (S.mtab === i[0] ? 'on' : '') + '">' + i[1] + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : '') + '</button>'; }).join('') +
     '</div><div id="mv"></div></div>';
   $$('.side button').forEach(function (b) { b.onclick = function () { S.mtab = b.dataset.m; S.detail = null; viewManage(); }; });
   call('listRequests', {}).then(function (r) { var c = $('#rqc'); if (c && r.length) { c.textContent = r.length; c.classList.remove('hidden'); } }).catch(function () {});
   if (S.detail) return mStaffDetail(S.detail);
-  ({ live: mLive, staff: mStaff, requests: mRequests, export: mExport, locations: mLocations, positions: mPositions, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
+  ({ live: mLive, staff: mStaff, requests: mRequests, export: mExport, locations: mLocations, positions: mPositions, links: mLinks, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
 }
 var PROFILE_HINT = '<div class="hint"><span>👆</span><span><b>Tap a name to open their profile.</b> From there you can clock them in or out, add or fix punches, edit their profile, reset their login or deactivate them.</span></div>';
 var POS = null;
@@ -71,18 +72,19 @@ function mStaffDetail(id) {
     if (d.canManageProfile) {
       acts.push('<button class="btn sec sm" id="edp">Edit profile</button>');
       acts.push('<button class="btn sec sm" id="rst">Reset login</button>');
-      acts.push(p.status === 'Active' ? '<button class="btn sec sm" id="deact" style="color:var(--red)">Deactivate</button>' : '<button class="btn gold sm" id="react">Reactivate</button>');
+      if (p.id !== S.me.profile.id) acts.push(p.status === 'Active' ? '<button class="btn sec sm" id="deact" style="color:var(--red)">Deactivate</button>' : '<button class="btn gold sm" id="react">Reactivate</button>');
       acts.push('<button class="btn ghost sm" id="slog">Status history</button>');
     }
     acts.push('<button class="btn ghost sm" id="expme">Export their hours</button>');
     var wmax = Math.max(8, Math.max.apply(null, d.weeks.map(function (w) { return w.total; })));
     var wks = d.weeks.slice().reverse();
     mv('<button class="btn ghost" id="back" style="padding-left:0">← Back</button>' +
-      '<div class="card"><div class="person" style="align-items:flex-start"><div class="av" style="width:48px;height:48px;font-size:16px">' + initials(p.name) + '</div><div class="grow">' +
+      (p.role === 'admin' ? '<div class="pres"><div class="crown">👑</div><div><b>President Admin</b><span>Top-level account · full control of DL6 Time Clock · the only account that can grant Admin access</span></div></div>' : '') +
+      '<div class="card"' + (p.role === 'admin' ? ' style="border:2px solid #EC1E25"' : '') + '><div class="person" style="align-items:flex-start"><div class="av" style="width:48px;height:48px;font-size:16px">' + initials(p.name) + '</div><div class="grow">' +
       '<div style="font-size:20px;font-weight:800">' + esc(p.name) + ' ' + (p.status !== 'Active' ? '<span class="badge bg-r">Inactive</span>' : '') + '</div>' +
       '<div class="muted small">' + esc([p.position, p.department].filter(Boolean).join(' · ')) + '</div>' +
       '<div class="small" style="margin-top:6px">' + [p.email ? '✉️ <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '', p.phone ? '📞 <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '', d.reportsToName ? 'Reports to ' + esc(d.reportsToName) : ''].filter(Boolean).join(' &nbsp; ') + '</div>' +
-      '<div style="margin-top:6px"><span class="badge bg-x" style="text-transform:capitalize">' + esc(p.role) + '</span><span class="badge bg-x">' + esc(p.workerType) + '</span>' + (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '') + (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (p.role === 'manager' && p.canEditOwnTime ? '<span class="badge bg-b">Can edit own time</span>' : '') + '</div>' +
+      '<div style="margin-top:6px"><span class="badge ' + (p.role === 'admin' ? 'bg-r' : p.adminAccess ? 'bg-b' : 'bg-x') + '">' + esc(roleLabel(p)) + '</span><span class="badge bg-x">' + esc(p.workerType) + '</span>' + (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '') + (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (p.role === 'manager' && p.canEditOwnTime ? '<span class="badge bg-b">Can edit own time</span>' : '') + '</div>' +
       (p.notes ? '<div class="muted tiny" style="margin-top:6px">📝 ' + esc(p.notes) + '</div>' : '') +
       '</div><div>' + stateChip(st, d.state.since) + '</div></div>' +
       (acts.length ? '<div class="row" style="margin-top:14px">' + acts.join('') + '</div>' : '') + '</div>' +
@@ -154,39 +156,46 @@ function mStaff() {
       var q = ($('#sq') && $('#sq').value || '').toLowerCase();
       var rows = r.staff.filter(function (s) { return (show === 'All' || s.status === show) && (!q || (s.name + ' ' + s.department + ' ' + s.position + ' ' + s.email).toLowerCase().indexOf(q) >= 0); });
       $('#stbl').innerHTML = rows.length ? rows.map(function (s) {
-        return '<tr class="click" data-id="' + s.id + '"><td><div class="person"><div class="av">' + initials(s.name) + '</div><div><div class="b pname">' + esc(s.name) + '</div><div class="muted tiny">' + esc(s.email || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div></td><td style="text-transform:capitalize">' + esc(s.role) + '<div class="muted tiny">' + esc(s.workerType) + '</div></td><td>' + esc(s.reportsToName || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">Inactive</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
+        return '<tr class="click" data-id="' + s.id + '"><td><div class="person"><div class="av">' + initials(s.name) + '</div><div><div class="b pname">' + esc(s.name) + '</div><div class="muted tiny">' + esc(s.email || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div></td><td>' + esc(roleLabel(s)) + '<div class="muted tiny">' + esc(s.workerType) + '</div></td><td>' + esc(s.reportsToName || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">Inactive</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
       }).join('') : '<tr><td colspan="6" class="empty">No one matches.</td></tr>';
       $$('#stbl [data-id]').forEach(function (el) { el.onclick = function () { openDetail(el.dataset.id); }; });
     };
-    mv('<div class="card"><div class="row" style="margin-bottom:12px"><h3 class="grow" style="margin:0">Staff</h3><button class="btn gold" id="addst">+ Add staff</button></div>' +
+    mv('<div class="card"><div class="row" style="margin-bottom:12px"><h3 class="grow" style="margin:0">Staff</h3>' + (r.canAdd ? '<button class="btn gold" id="addst">+ Add staff</button>' : '') + '</div>' +
       '<div class="row" style="margin-bottom:10px"><input class="in grow" id="sq" placeholder="Search name, department, position…"><select class="in" id="sf" style="width:auto"><option>Active</option><option>Inactive</option><option>All</option></select></div>' +
       PROFILE_HINT + '<div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Department</th><th>Role</th><th>Reports to</th><th>Status</th><th></th></tr></thead><tbody id="stbl"></tbody></table></div></div>');
     $('#sf').value = show;
     $('#sf').onchange = function () { show = S.staffFilter = this.value; draw(); };
     $('#sq').oninput = draw;
-    $('#addst').onclick = function () { staffForm(null); };
+    if ($('#addst')) $('#addst').onclick = function () { staffForm(null); };
     draw();
   }).catch(fail);
 }
 
 function staffForm(p) {
   var go = function (meta) {
-    var isNew = !p; p = p || { role: 'staff', workerType: 'Hourly (W-2)', canClock: true, reportsTo: S.me.role === 'manager' ? S.me.profile.id : '' };
+    var isNew = !p; p = p || { role: 'staff', workerType: 'Hourly (W-2)', canClock: true, reportsTo: '' };
+    var isPres = p.role === 'admin';
+    var roleOpts = '<option value="staff"' + (p.role === 'staff' ? ' selected' : '') + '>Staff — clocks in</option><option value="manager"' + (p.role === 'manager' ? ' selected' : '') + '>Manager — oversees staff</option>';
+    var spots = meta.adminCount + ' of ' + meta.maxAdmins + ' Admin spots used';
+    var roleBlock = isPres
+      ? '<div class="rolebox"><b>Role: President Admin</b><div class="muted tiny">Top-level account. This role can’t be changed here.</div></div>'
+      : '<div class="rolebox"><label class="f" style="margin:0"><span>Role — choose this first</span><select class="in" name="role" id="sfrole"' + (meta.canChangeRoles ? '' : ' disabled') + '>' + roleOpts + '</select></label>' +
+        (meta.canChangeRoles ? '' : '<div class="muted tiny" style="margin-top:6px">Only Admins and the President Admin can change roles.</div>') +
+        (isAdmin() ? '<label class="chk" id="sfadm" style="margin:10px 0 0' + (p.role === 'manager' ? '' : ';display:none') + '"><input type="checkbox" name="adminAccess"' + (p.adminAccess ? ' checked' : '') + '><span><b>Admin access</b><br><span class="muted tiny">Lets this manager add staff and managers, and see Locations, Departments & Positions and Links. Only you can grant it. ' + spots + '.</span></span></label>' : '') + '</div>';
     var opt = function (arr, val, lab) { return arr.map(function (a) { var v = typeof a === 'string' ? a : a.id, l = typeof a === 'string' ? (lab ? lab(a) : a) : a.name; return '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join(''); };
     modal(isNew ? 'Add staff member' : 'Edit ' + p.name,
-      '<div class="grid2"><label class="f"><span>First name *</span><input class="in" name="firstName" value="' + esc(p.firstName || '') + '"></label>' +
+      roleBlock + '<div class="grid2"><label class="f"><span>First name *</span><input class="in" name="firstName" value="' + esc(p.firstName || '') + '"></label>' +
       '<label class="f"><span>Last name *</span><input class="in" name="lastName" value="' + esc(p.lastName || '') + '"></label>' +
       '<label class="f"><span>Work email</span><input class="in" type="email" name="email" value="' + esc(p.email || '') + '"></label>' +
       '<label class="f"><span>Phone</span><input class="in" type="tel" name="phone" value="' + esc(p.phone || '') + '"></label>' +
       '<label class="f"><span>Department</span><select class="in" name="department" id="sfdep">' + depOptions(p.department) + '</select></label>' +
       '<label class="f"><span>Position</span><select class="in" name="position" id="sfpos">' + posOptions(p.department, p.position) + '</select></label>' +
-      '<label class="f"><span>Reports to</span><select class="in" name="reportsTo"><option value="">— None —</option>' + opt(meta.managers.filter(function (m) { return m.id !== p.id; }), p.reportsTo) + '</select></label>' +
+      (isPres ? '' : '<label class="f"><span>Reports to *</span><select class="in" name="reportsTo" id="sfrep">' + repOptions(meta, p.role, p.reportsTo, p.id) + '</select></label>') +
       '<label class="f"><span>Home location</span><select class="in" name="homeLocationId"><option value="">— None / travels —</option>' + opt(meta.locations, p.homeLocationId) + '</select></label>' +
-      '<label class="f"><span>Role</span><select class="in" name="role">' + opt(meta.roles, p.role, function (r) { return { staff: 'Staff — clocks in', manager: 'Manager — oversees staff', admin: 'Admin — full access' }[r]; }) + '</select></label>' +
       '<label class="f"><span>Worker type</span><select class="in" name="workerType" id="sfwt">' + opt(meta.workerTypes, p.workerType) + '</select><div class="wthelp" id="sfwth" style="margin:6px 0 0">' + esc(wtHelp(p.workerType)) + '</div></label>' +
       '<label class="f"><span>Start date</span><input class="in" type="date" name="startDate" value="' + esc(p.startDate || todayYmd()) + '"></label></div>' +
       '<label class="chk"><input type="checkbox" name="canClock"' + (p.canClock ? ' checked' : '') + '><span>Clocks in and out<br><span class="muted tiny">Turn off for managers who only oversee time.</span></span></label>' +
-      (isAdmin() ? '<label class="chk"><input type="checkbox" name="canEditOwnTime"' + (p.canEditOwnTime ? ' checked' : '') + '><span>Can edit their own time<br><span class="muted tiny">Managers only. Admins always can.</span></span></label>' : '') +
+      (isAdmin() ? '<label class="chk"><input type="checkbox" name="canEditOwnTime"' + (p.canEditOwnTime ? ' checked' : '') + '><span>Can edit their own time<br><span class="muted tiny">For Managers and Admins. The President Admin always can.</span></span></label>' : '') +
       '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(p.notes || '') + '</textarea></label>' +
       '<p class="muted tiny">Changing someone to <b>Manager</b> keeps all their hours and history. Then set <b>Reports to</b> on the people they’ll oversee. Changing a manager back to Staff moves their people up to that manager’s own manager.' + (isAdmin() ? ' Edit the department and position lists in <b>Departments & Positions</b>.' : '') + '</p>' +
       (isNew ? '<p class="muted tiny">A PIN and password are created automatically and shown once after you save.</p>' : ''),
@@ -203,11 +212,27 @@ function staffForm(p) {
       }]);
   };
   var bindForm = function () {
-    var dep = $('#sfdep'), pos = $('#sfpos'), wt = $('#sfwt');
+    var dep = $('#sfdep'), pos = $('#sfpos'), wt = $('#sfwt'), role = $('#sfrole');
+    if (role) role.onchange = function () {
+      var rep = $('#sfrep'); if (rep) rep.innerHTML = repOptions(STAFF_META, role.value, rep.value, p && p.id);
+      if ($('#sfadm')) $('#sfadm').style.display = role.value === 'manager' ? '' : 'none';
+    };
     if (dep) dep.onchange = function () { pos.innerHTML = posOptions(dep.value, ''); };
     if (wt) wt.onchange = function () { $('#sfwth').textContent = wtHelp(wt.value); };
   };
   Promise.all([STAFF_META || call('listStaff'), POS || call('getPositions')]).then(function (r) { STAFF_META = r[0]; POS = r[1]; go(STAFF_META); bindForm(); }).catch(fail);
+}
+
+// Staff report to a manager (Admins are managers too); managers report to the President Admin or an Admin.
+function repOptions(meta, role, cur, selfId) {
+  var list = meta.managers.filter(function (m) {
+    if (m.id === selfId) return false;
+    return role === 'manager' ? (m.role === 'admin' || m.adminAccess) : m.role === 'manager';
+  });
+  var lab = function (m) { return m.role === 'admin' ? '👑 ' + m.name + (/president/i.test(m.name) ? '' : ' (President Admin)') : m.name + (m.adminAccess ? ' (Admin)' : ' (Manager)'); };
+  var has = list.some(function (m) { return m.id === cur; });
+  return '<option value="">— Choose ' + (role === 'manager' ? 'an Admin or the President' : 'a manager') + ' —</option>' + list.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === cur ? ' selected' : '') + '>' + esc(lab(m)) + '</option>'; }).join('') +
+    (cur && !has ? '<option value="' + esc(cur) + '" selected>' + esc(((meta.staff.filter(function (s) { return s.id === cur; })[0] || {}).name || 'Current') + ' — not allowed, please change') + '</option>' : '');
 }
 
 function depOptions(cur) {
@@ -405,7 +430,7 @@ function locForm(l) {
 }
 
 // ─────────── Admin: settings / audit / data ───────────
-var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)' };
+var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)', maxAdmins: 'Most Admins allowed' };
 function mSettings() {
   mv('<div class="loading"><span class="spin"></span></div>');
   call('getSettings').then(function (rows) {
@@ -429,17 +454,25 @@ function mAudit() {
       '</tbody></table></div></div>');
   }).catch(fail);
 }
+function mLinks() {
+  mv('<div class="loading"><span class="spin"></span></div>');
+  call('linksInfo').then(function (d) {
+    mv('<div class="card narrow" style="margin:0"><h3>Links</h3><p class="muted small" style="margin-top:0">Share these to get people into the time clock.</p>' +
+      '<label class="f"><span>App link — share with staff (they can save it to their phone’s home screen)</span><div class="row"><input class="in grow" readonly value="' + esc(d.appUrl) + '"><button class="btn sec sm" data-cp="' + esc(d.appUrl) + '">Copy</button></div></label>' +
+      '<label class="f"><span>Kiosk link — for shared iPads / computers at a site (signs out after each punch)</span><div class="row"><input class="in grow" readonly value="' + esc(d.kioskUrl) + '"><button class="btn sec sm" data-cp="' + esc(d.kioskUrl) + '">Copy</button></div></label></div>');
+    $$('[data-cp]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.cp); b.textContent = 'Copied ✓'; }; });
+  }).catch(fail);
+}
+
 function mData() {
   mv('<div class="loading"><span class="spin"></span></div>');
   call('adminInfo').then(function (d) {
     d.appUrl = APP_URL;
     var kiosk = APP_URL + '?mode=kiosk';
-    mv('<div class="card narrow" style="margin:0"><h3>Data & links</h3>' +
+    mv('<div class="card narrow" style="margin:0"><h3>Data</h3>' +
       '<div class="kpis" style="margin-bottom:14px"><div class="kpi"><div class="v">' + d.counts.staff + '</div><div class="l">Active profiles</div></div><div class="kpi"><div class="v">' + d.counts.punches + '</div><div class="l">Punches recorded</div></div><div class="kpi"><div class="v">' + d.counts.locations + '</div><div class="l">Locations</div></div></div>' +
       '<label class="f"><span>Main data sheet (every punch, profile and change)</span><a class="btn sec block" style="text-decoration:none;display:block;text-align:center" target="_blank" href="' + esc(d.sheetUrl) + '">Open the Google Sheet ↗</a></label>' +
-      '<label class="f"><span>App link — share with staff</span><div class="row"><input class="in grow" readonly value="' + esc(d.appUrl) + '"><button class="btn sec sm" data-cp="' + esc(d.appUrl) + '">Copy</button></div></label>' +
-      '<label class="f"><span>Kiosk link — for shared iPads / computers at a site (auto sign-out after each punch)</span><div class="row"><input class="in grow" readonly value="' + esc(kiosk) + '"><button class="btn sec sm" data-cp="' + esc(kiosk) + '">Copy</button></div></label>' +
-      '</div>');
+      '<p class="muted tiny">The app and kiosk links are under <b>Links</b>.</p></div>');
     $$('[data-cp]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.cp); b.textContent = 'Copied ✓'; }; });
   }).catch(fail);
 }

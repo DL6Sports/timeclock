@@ -14,6 +14,11 @@ a{color:var(--blue)}
 .pname{color:var(--ink2);text-decoration:underline;text-decoration-color:rgba(44,60,140,.35);text-underline-offset:3px}
 .chev{font-size:24px;line-height:1;color:var(--ink2);font-weight:700}
 .hint{display:flex;gap:8px;align-items:flex-start;background:var(--blue-bg);color:var(--ink2);border-radius:10px;padding:9px 12px;font-size:13px;margin:-2px 0 12px}
+.pres{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#1c2766,#2C3C8C 55%,#6362A5);color:#fff;border-radius:14px;padding:14px 18px;margin-bottom:14px;box-shadow:0 0 0 2px #EC1E25 inset,0 8px 28px rgba(236,30,37,.25)}
+.pres .crown{font-size:30px;line-height:1}
+.pres b{font-size:17px;letter-spacing:.06em;text-transform:uppercase}
+.pres span{display:block;font-size:13px;opacity:.85;margin-top:2px}
+.rolebox{background:var(--blue-bg);border-radius:12px;padding:12px 14px;margin-bottom:14px}
 .wthelp{font-size:12px;color:var(--muted);margin:-6px 0 12px}
 
 /* Header */

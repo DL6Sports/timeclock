@@ -169,15 +169,17 @@ function signOut(silent) {
 
 // ─────────── App shell ───────────
 function isMgr() { return S.me && (S.me.role === 'manager' || S.me.role === 'admin'); }
-function isAdmin() { return S.me && S.me.role === 'admin'; }
+function isAdmin() { return S.me && S.me.role === 'admin'; } // President Admin
+function isAdm() { return S.me && (S.me.role === 'admin' || (S.me.role === 'manager' && S.me.adminAccess === true)); } // Admin or President
+function roleLabel(p) { return p.role === 'admin' ? 'President Admin' : p.role === 'manager' ? (p.adminAccess ? 'Admin' : 'Manager') : 'Staff'; }
 
 function renderApp() {
   var me = S.me, p = me.profile;
   var tabs = KIOSK ? [] : [['clock', 'Clock'], ['hours', 'My Hours'], ['history', 'History']];
-  if (!KIOSK && isMgr()) tabs.push(['manage', isAdmin() ? 'Admin' : 'Manage']);
+  if (!KIOSK && isMgr()) tabs.push(['manage', isAdm() ? 'Admin' : 'Manage']);
   $('#app').innerHTML =
     '<div class="top"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' +
-    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7;text-transform:capitalize">' + esc(me.role) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
+    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
     '<button class="iconbtn" id="lo">Sign out</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
     '<div class="wrap" id="view"></div>';
@@ -204,7 +206,7 @@ function viewClock() {
   var v = $('#view');
   if (!me.canClock) {
     v.innerHTML = '<div class="narrow"><div class="card"><h3>Hi ' + esc(me.profile.firstName) + '</h3><p class="muted">Your profile is set up for managing time, not clocking in. Ask your admin to turn on clocking if you need it.</p>' +
-      (isMgr() ? '<button class="btn" onclick="S.tab=\'manage\';renderApp()">Go to ' + (isAdmin() ? 'Admin' : 'Manage') + '</button>' : '') + '</div></div>';
+      (isMgr() ? '<button class="btn" onclick="S.tab=\'manage\';renderApp()">Go to ' + (isAdm() ? 'Admin' : 'Manage') + '</button>' : '') + '</div></div>';
     return;
   }
   var st = me.state;
