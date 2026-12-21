@@ -10,6 +10,11 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font:15px/1.4
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--blue)}
 .hidden{display:none!important}
+.thread{border-left:3px solid var(--line);padding-left:10px;margin-top:8px;display:grid;gap:6px}
+.pname{color:var(--ink2);text-decoration:underline;text-decoration-color:rgba(44,60,140,.35);text-underline-offset:3px}
+.chev{font-size:24px;line-height:1;color:var(--ink2);font-weight:700}
+.hint{display:flex;gap:8px;align-items:flex-start;background:var(--blue-bg);color:var(--ink2);border-radius:10px;padding:9px 12px;font-size:13px;margin:-2px 0 12px}
+.wthelp{font-size:12px;color:var(--muted);margin:-6px 0 12px}
 
 /* Header */
 .top{position:sticky;top:0;z-index:20;background:linear-gradient(90deg,#141C40,#2C3C8C);color:#fff;display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:3px solid var(--accent)}

@@ -213,7 +213,7 @@ function viewClock() {
   var bigType = st === 'off' ? 'IN' : st === 'working' ? 'OUT' : st === 'break' ? 'BREAK_END' : 'LUNCH_END';
   var o = parts(new Date());
   var tw = me.thisWeek;
-  var html = '<div class="narrow">' +
+  var html = '<div class="narrow">' + (KIOSK ? '' : updatesBanner(me)) +
     '<div class="card" style="text-align:center">' +
     '<div class="muted small">' + esc(fmtDate(todayYmd(), { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>' +
     '<div style="font-size:20px;font-weight:800;margin:2px 0 10px">Hi, ' + esc(me.profile.firstName) + '</div>' +
@@ -231,13 +231,14 @@ function viewClock() {
     '<div class="card"><h3>Today</h3><div class="small muted" style="margin:-4px 0 8px">' + todayLine(me) + '</div>' + (me.todayPunches.length ? '<ul class="tl">' + me.todayPunches.map(function (p) {
       return '<li><div class="t">' + fmtTime(p.ts) + '</div><div class="grow"><div class="b">' + TYPE[p.type] + '</div><div class="muted tiny">' + esc(p.onSite ? p.locationName : p.address) + (p.onSite ? ' <span class="badge bg-g">On site</span>' : '') + (p.edited ? ' <span class="badge bg-b">Edited</span>' : '') + '</div></div></li>';
     }).join('') + '</ul>' : '<div class="muted small">No punches yet today.</div>') + '</div>' +
-    (KIOSK ? '' : fixCard()) +
+    (KIOSK || selfFix(me) ? '' : fixCard()) +
     '</div>';
   v.innerHTML = html;
   paintLoc(); getLoc(false);
   var bb = $('#bigbtn'); holdify(bb, 2000, function () { punch(bb.dataset.type, bb); });
   $$('.slide[data-p]').forEach(function (s) { slidify(s, function () { punch(s.dataset.p, s); }); });
   if ($('#fixbtn')) $('#fixbtn').onclick = requestFix;
+  bindRequestButtons();
   clearInterval(TICK);
   if (st !== 'off') {
     var tick = function () {
@@ -349,15 +350,55 @@ function weekCard(w, title, isCurrent) {
     '<div class="right"><div style="font-size:26px;font-weight:800">' + hrs(w.total) + '</div><div class="muted tiny">hours</div></div></div>' +
     '<div class="bars">' + w.days.map(function (d) { return '<div class="bar' + (isCurrent && d.date === today ? ' today' : '') + '" style="height:' + Math.max(2, d.hours / max * 100) + '%" title="' + hrs(d.hours) + 'h"></div>'; }).join('') + '</div>' +
     '<div class="barlbl">' + w.days.map(function (d) { return '<div><b>' + (d.hours ? hrs(d.hours) : '–') + '</b>' + fmtDate(d.date, { month: undefined, day: undefined }) + '</div>'; }).join('') + '</div>' +
-    (w.otEligible ? '<div class="row small" style="margin-top:12px"><span class="badge bg-x">Regular ' + hrs(w.regular) + 'h</span><span class="badge ' + (w.overtime > 0 ? 'bg-r' : 'bg-x') + '">Overtime ' + hrs(w.overtime) + 'h</span><span class="muted tiny">Overtime after ' + w.otThreshold + 'h / week</span></div>' : '') +
+    (w.otEligible ? '<div class="row small" style="margin-top:12px"><span class="badge bg-x">Regular ' + hrs(w.regular) + 'h</span><span class="badge ' + (w.overtime > 0 ? 'bg-r' : 'bg-x') + '">Overtime ' + hrs(w.overtime) + 'h</span><span class="muted tiny">Overtime after ' + w.otThreshold + 'h / week</span></div>'
+      : '<div class="row small" style="margin-top:12px"><span class="badge bg-b">Target ' + (w.targetHours || 40) + 'h / week</span><span class="muted tiny">' + esc(w.workerType || '') + ' · no overtime pay</span></div>') +
     '</div>';
 }
 function viewHours() {
   var me = S.me;
   $('#view').innerHTML = '<div class="narrow"><div class="card"><h3>Today</h3><div class="small">' + todayLine(me) + '</div></div>' + weekCard(me.thisWeek, 'This week', true) + weekCard(me.lastWeek, 'Last week', false) +
     '<p class="muted tiny" style="text-align:center">Paid hours ' + (me.settings.lunchPaid ? 'include' : 'exclude') + ' lunch and ' + (me.settings.breakPaid ? 'include' : 'exclude') + ' breaks.</p>' +
-    '<button class="btn sec block" onclick="S.tab=\'history\';renderApp()">See full history</button>' + fixCard() + '</div>';
-  $('#fixbtn').onclick = requestFix;
+    '<button class="btn sec block" onclick="S.tab=\'history\';renderApp()">See full history</button>' + (selfFix(me) ? '' : fixCard()) + '</div>';
+  if ($('#fixbtn')) $('#fixbtn').onclick = requestFix;
+}
+
+function threadHtml(q) {
+  var t = []; try { t = JSON.parse(q.thread || '[]'); } catch (e) {}
+  if (!t.length) return '';
+  return '<div class="thread">' + t.map(function (x) {
+    return '<div class="tiny"><b>' + esc(x.by) + '</b> · ' + esc(x.action) + ' · <span class="muted">' + esc(x.ts) + '</span>' + (x.note ? '<div class="small">“' + esc(x.note) + '”</div>' : '') + '</div>';
+  }).join('') + '</div>';
+}
+
+function updatesBanner(me) {
+  return (me.requestUpdates || []).map(function (q) {
+    var ok = q.status === 'Approved';
+    return '<div class="card" style="border-color:' + (ok ? '#86efac' : '#fca5a5') + ';background:' + (ok ? '#f0fdf4' : '#fef2f2') + '">' +
+      '<div class="b">' + (ok ? '✅ Your fix request was approved' : '❌ Your fix request was declined') + '</div>' +
+      '<div class="small" style="margin:4px 0">“' + esc(q.note) + '”</div>' +
+      (q.resolution ? '<div class="small"><b>' + esc(q.resolvedBy) + ':</b> ' + esc(q.resolution) + '</div>' : '') +
+      '<div class="row" style="margin-top:10px">' + (ok ? '' : '<button class="btn sec sm" data-disp="' + q.id + '">Dispute</button>') + '<button class="btn sm" data-ack="' + q.id + '">Got it</button></div></div>';
+  }).join('');
+}
+
+function bindRequestButtons() {
+  $$('[data-ack]').forEach(function (b) {
+    b.onclick = function () { busy(b, true); call('ackRequest', { id: b.dataset.ack }).then(function () { return call('me'); }).then(function (me) { S.me = me; renderApp(); }).catch(fail); };
+  });
+  $$('[data-disp]').forEach(function (b) { b.onclick = function () { disputeForm(b.dataset.disp); }; });
+}
+
+function disputeForm(id) {
+  modal('Dispute this decision', '<p class="muted small" style="margin-top:0">Tell your manager why you disagree. Your request goes back to them to review again.</p>' +
+    '<label class="f"><span>Your comment (required)</span><textarea class="in" name="note" rows="3"></textarea></label>',
+    [{ label: 'Cancel', cls: 'sec' }, {
+      label: 'Send to manager', onClick: function (btn) {
+        var v = formVals($('#mdb')); if (!v.note.trim()) return toast('Please add a comment', true);
+        busy(btn, true);
+        call('disputeRequest', { id: id, note: v.note }).then(function () { closeModal(); toast('Sent back to your manager'); return call('me'); })
+          .then(function (me) { S.me = me; renderApp(); }).catch(function (e) { busy(btn, false); fail(e); });
+      }
+    }]);
 }
 
 function fixCard() {
@@ -433,8 +474,13 @@ function viewHistory() {
     if (!rows.length) return;
     if (!$('#myreq')) return;
     $('#myreq').innerHTML = '<div class="card" style="margin-top:16px"><h3>My fix requests</h3>' + rows.map(function (q) {
-      return '<div class="prow"><div class="grow"><div class="b">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.resolution ? ' · ' + esc(q.resolution) : '') + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + q.status + '</span></div>';
+      return '<div class="shift"><div class="row"><div class="grow"><div class="b">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + (q.status === 'Open' ? 'Waiting on manager' : q.status) + '</span></div>' +
+        threadHtml(q) + (q.status === 'Declined' ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" data-disp="' + q.id + '">Dispute</button></div>' : '') + '</div>';
     }).join('') + '</div>';
+    bindRequestButtons();
   }).catch(function () {});
 }
 
+
+// Admins, and managers allowed to edit their own time, fix their own punches, so they don't need "Request a fix".
+function selfFix(me) { return me.role === 'admin' || (me.role === 'manager' && me.canEditOwnTime === true); }
