@@ -1,0 +1,433 @@
+var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmetix52FjyCw6kmM9IbDHELHMio8saVET13vQjjbghPb6Ecg/exec';
+var APP_URL = location.origin + location.pathname;
+var MODE = new URLSearchParams(location.search).get('mode') || '';
+var KIOSK = MODE === 'kiosk';
+var S = { token: null, me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
+var TICK = null, IDLE = null, LIVE_REFRESH = null;
+var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
+var PHOTOS = ["https://www.dl6sports.com/wp-content/uploads/2026/11/DL6-Sportsplex-Campus-scaled-e1794865075844.webp", "https://www.dl6sports.com/wp-content/uploads/2026/11/Upstate-SC-Youth-Athletic-Training-scaled.webp", "https://www.dl6sports.com/wp-content/uploads/2026/09/compete-court.webp", "https://www.dl6sports.com/wp-content/uploads/2026/11/DL6-Arcade-Parties-and-Family-Fun-scaled.webp", "https://www.dl6sports.com/wp-content/uploads/2026/09/thomas-jones-e1795144970793.jpg", "https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/arcade.webp", "https://www.dl6sports.com/wp-content/uploads/2026/09/og-default.jpg", "https://www.dl6sports.com/wp-content/uploads/2026/09/card-play.webp"];
+if (KIOSK) document.body.classList.add('kiosk');
+
+// ─────────── Storage (wrapped: may be blocked) ───────────
+function store(k, v, persist) { try { (persist ? localStorage : sessionStorage).setItem(k, v); } catch (e) {} }
+function load(k) { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch (e) { return null; } }
+function forget(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (e) {} }
+
+// ─────────── API ───────────
+function call(action, data) {
+  return new Promise(function (res, rej) {
+    fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, token: S.token, data: data || {} }) })
+      .then(function (resp) { return resp.json(); })
+      .then(function (r) {
+        if (r && r.ok) return res(r.data);
+        var e = (r && r.error) || 'Something went wrong';
+        if (e === 'SESSION_EXPIRED') { signOut(true); return rej(new Error('Your session expired. Please sign in again.')); }
+        rej(new Error(e));
+      })
+      .catch(function () { rej(new Error('Network error — check your connection and try again.')); });
+  });
+}
+
+// ─────────── Utils ───────────
+function $(s, r) { return (r || document).querySelector(s); }
+function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function toast(msg, bad) {
+  var t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  document.body.appendChild(t); setTimeout(function () { t.remove(); }, bad ? 4500 : 2600);
+}
+function fail(e) { if (e && e.message === 'STALE') return; toast(e.message || String(e), true); }
+function initials(n) { return String(n || '?').split(' ').map(function (x) { return x[0] || ''; }).join('').slice(0, 2).toUpperCase(); }
+function parts(d) {
+  var f = new Intl.DateTimeFormat('en-US', { timeZone: S.cfg.timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' });
+  var o = {}; f.formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+  if (o.hour === '24') o.hour = '00';
+  return o;
+}
+function fmtTime(ts) { if (!ts) return '—'; return new Date(ts).toLocaleTimeString('en-US', { timeZone: S.cfg.timezone, hour: 'numeric', minute: '2-digit' }); }
+function fmtDate(ymd, opt) {
+  if (!ymd) return '';
+  var p = ymd.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12));
+  return d.toLocaleDateString('en-US', Object.assign({ timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }, opt || {}));
+}
+function fmtDT(ts) { if (!ts) return '—'; var d = new Date(ts); return d.toLocaleDateString('en-US', { timeZone: S.cfg.timezone, month: 'short', day: 'numeric' }) + ' ' + fmtTime(ts); }
+function localInput(ts) { var o = parts(ts ? new Date(ts) : new Date()); return o.year + '-' + o.month + '-' + o.day + 'T' + o.hour + ':' + o.minute; }
+function todayYmd() { var o = parts(new Date()); return o.year + '-' + o.month + '-' + o.day; }
+function addDays(ymd, n) { var p = ymd.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12)); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function weekStartYmd() { var o = parts(new Date()); var map = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }; return addDays(todayYmd(), -map[o.weekday]); }
+function dur(ms) { ms = Math.max(0, ms); var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000); return h + 'h ' + (m < 10 ? '0' : '') + m + 'm'; }
+function clockDur(ms) { ms = Math.max(0, ms); var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000); return h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s; }
+function hrs(n) { return (Math.round((n || 0) * 100) / 100).toFixed(2); }
+var TYPE = { IN: 'Clock in', OUT: 'Clock out', BREAK_START: 'Break start', BREAK_END: 'Break end', LUNCH_START: 'Lunch start', LUNCH_END: 'Lunch end' };
+var STATE = { off: 'Clocked out', working: 'On the clock', break: 'On break', lunch: 'At lunch' };
+function stateChip(s, since) {
+  return '<span class="status st-' + s + '"><span class="dot"></span>' + STATE[s] + (since && s !== 'off' ? ' · ' + dur(Date.now() - new Date(since).getTime()) : '') + '</span>';
+}
+function flagBadges(flags) {
+  var cls = { 'Off-site': 'bg-a', 'Edited': 'bg-b', 'Long shift': 'bg-r', 'Missing clock-out': 'bg-r', 'Missing clock-in': 'bg-r', 'No location': 'bg-x', 'On the clock': 'bg-g' };
+  return (flags || []).map(function (f) { return '<span class="badge ' + (cls[f] || 'bg-x') + '">' + esc(f) + '</span>'; }).join('');
+}
+function busy(btn, on) { if (!btn) return; if (on) { btn.dataset.t = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; } else { btn.disabled = false; if (btn.dataset.t) btn.innerHTML = btn.dataset.t; } }
+
+// ─────────── Location ───────────
+function getLoc(fresh) {
+  return new Promise(function (res) {
+    if (!fresh && S.loc && Date.now() - S.locAt < 60000) return res(S.loc);
+    if (!navigator.geolocation) { S.locErr = 'This device does not share location.'; return res(null); }
+    var done = false;
+    var t = setTimeout(function () { if (!done) { done = true; res(S.loc || null); } }, 9000);
+    navigator.geolocation.getCurrentPosition(function (p) {
+      if (done) return; done = true; clearTimeout(t);
+      S.loc = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; S.locAt = Date.now(); S.locErr = '';
+      res(S.loc); paintLoc();
+    }, function (e) {
+      if (done) return; done = true; clearTimeout(t);
+      S.locErr = e.code === 1 ? 'Location is blocked. Allow location for this site so punches are verified.' : 'Could not get location.';
+      res(null); paintLoc();
+    }, { enableHighAccuracy: true, timeout: 8500, maximumAge: 30000 });
+  });
+}
+function paintLoc() {
+  var el = $('#locline'); if (!el) return;
+  if (S.loc) el.innerHTML = '📍 Location ready (±' + Math.round(S.loc.acc) + ' m)';
+  else if (S.locErr) el.innerHTML = '⚠️ ' + esc(S.locErr);
+  else el.innerHTML = '<span class="spin"></span> Getting your location…';
+}
+
+// ─────────── Modal ───────────
+function modal(title, body, buttons) {
+  closeModal();
+  var ov = document.createElement('div'); ov.className = 'ov'; ov.id = 'ov';
+  ov.innerHTML = '<div class="md"><h2>' + esc(title) + '</h2><div id="mdb">' + body + '</div><div class="mdft" id="mdft"></div></div>';
+  ov.addEventListener('click', function (e) { if (e.target === ov) closeModal(); });
+  document.body.appendChild(ov);
+  var ft = $('#mdft');
+  (buttons || [{ label: 'Close', cls: 'sec' }]).forEach(function (b) {
+    var el = document.createElement('button'); el.className = 'btn ' + (b.cls || ''); el.innerHTML = b.label;
+    el.onclick = function () { if (b.onClick) { var r = b.onClick(el); if (r !== false && !b.keep) {} } else closeModal(); };
+    ft.appendChild(el);
+  });
+  return ov;
+}
+function closeModal() { var o = $('#ov'); if (o) o.remove(); }
+function formVals(root) {
+  var o = {};
+  $$('[name]', root).forEach(function (el) { o[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+  return o;
+}
+function askReason(title, extra, cb) {
+  modal(title, (extra || '') + '<label class="f"><span>Reason for change (required — saved in the audit log)</span><input class="in" name="reason" placeholder="e.g. Forgot to clock out, confirmed with staff"></label>', [
+    { label: 'Cancel', cls: 'sec' },
+    { label: 'Save', onClick: function (btn) { var v = formVals($('#mdb')); if (!v.reason.trim()) { toast('Please enter a reason', true); return; } busy(btn, true); cb(v, btn); } }
+  ]);
+}
+
+// ─────────── Boot ───────────
+function boot() {
+  call('config').then(function (c) { S.cfg = c; }).catch(function () {}).then(function () {
+    var t = KIOSK ? null : load('dl6_token');
+    if (t) {
+      S.token = t;
+      call('me').then(function (me) { S.me = me; renderApp(); }).catch(function () { S.token = null; forget('dl6_token'); renderLogin(); });
+    } else renderLogin();
+  });
+}
+
+function renderLogin(msg) {
+  clearInterval(TICK); clearInterval(LIVE_REFRESH);
+  $('#app').innerHTML =
+    '<div class="login"><div class="collage" aria-hidden="true">' + PHOTOS.map(function (u) { return '<img src="' + u + '" alt="">'; }).join('') + '</div><div class="glow" aria-hidden="true"></div>' +
+    '<div class="lwrap"><img class="llogo" src="' + LOGO + '" alt="DL6 Sports"><div class="tag">Youth Sports + Family Entertainment</div><div class="box">' +
+    '<div style="text-align:center;margin-bottom:16px"><div class="b" style="font-size:20px">Time Clock' + (KIOSK ? ' · Kiosk' : '') + '</div><div class="muted small">Sign in with your PIN and password</div></div>' +
+    (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
+    '<form id="lf"><label class="f"><span>PIN</span><input class="in pin" name="pin" inputmode="numeric" pattern="[0-9]*" autocomplete="username" maxlength="6" required></label>' +
+    '<label class="f"><span>Password</span><input class="in" type="password" name="password" autocomplete="current-password" required></label>' +
+    (KIOSK ? '' : '<label class="chk"><input type="checkbox" name="remember"><span>Keep me signed in on this device<br><span class="muted tiny">Only on your own phone — not on shared devices.</span></span></label>') +
+    '<button class="btn gold block" id="lbtn" type="submit">Sign in</button></form>' +
+    '<p class="muted tiny" style="margin:14px 0 0;text-align:center">Forgot your PIN or password? Ask your manager to reset it.</p>' +
+    '</div></div></div>';
+  $('#lf').onsubmit = function (e) {
+    e.preventDefault();
+    var v = formVals($('#lf')); var btn = $('#lbtn'); busy(btn, true);
+    v.kiosk = KIOSK;
+    call('login', v).then(function (r) {
+      S.token = r.token; S.me = r.me;
+      if (!KIOSK) store('dl6_token', r.token, !!v.remember);
+      S.tab = 'clock';
+      renderApp();
+    }).catch(function (e) { busy(btn, false); renderLogin(e.message); });
+  };
+  setTimeout(function () { var p = $('input[name=pin]'); if (p) p.focus(); }, 50);
+}
+
+function signOut(silent) {
+  var t = S.token;
+  S.token = null; S.me = null; forget('dl6_token'); closeModal();
+  if (t && !silent) { try { fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'logout', token: t }) }); } catch (e) {} }
+  renderLogin(silent ? 'Your session ended. Please sign in again.' : '');
+}
+
+// ─────────── App shell ───────────
+function isMgr() { return S.me && (S.me.role === 'manager' || S.me.role === 'admin'); }
+function isAdmin() { return S.me && S.me.role === 'admin'; }
+
+function renderApp() {
+  var me = S.me, p = me.profile;
+  var tabs = KIOSK ? [] : [['clock', 'Clock'], ['hours', 'My Hours'], ['history', 'History']];
+  if (!KIOSK && isMgr()) tabs.push(['manage', isAdmin() ? 'Admin' : 'Manage']);
+  $('#app').innerHTML =
+    '<div class="top"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' +
+    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7;text-transform:capitalize">' + esc(me.role) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
+    '<button class="iconbtn" id="lo">Sign out</button></div>' +
+    (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
+    '<div class="wrap" id="view"></div>';
+  $('#lo').onclick = function () { signOut(false); };
+  $$('.nav button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; renderApp(); }; });
+  clearInterval(LIVE_REFRESH);
+  if (S.tab === 'clock') viewClock();
+  else if (S.tab === 'hours') viewHours();
+  else if (S.tab === 'history') viewHistory();
+  else if (S.tab === 'manage') viewManage();
+  if (KIOSK) armIdle();
+}
+
+function armIdle() {
+  clearTimeout(IDLE);
+  IDLE = setTimeout(function () { signOut(false); }, 45000);
+  ['click', 'touchstart', 'keydown'].forEach(function (ev) { document.addEventListener(ev, bumpIdle, { passive: true }); });
+}
+function bumpIdle() { if (!KIOSK || !S.token) return; clearTimeout(IDLE); IDLE = setTimeout(function () { signOut(false); }, 45000); }
+
+// ─────────── Clock view ───────────
+function viewClock() {
+  var me = S.me;
+  var v = $('#view');
+  if (!me.canClock) {
+    v.innerHTML = '<div class="narrow"><div class="card"><h3>Hi ' + esc(me.profile.firstName) + '</h3><p class="muted">Your profile is set up for managing time, not clocking in. Ask your admin to turn on clocking if you need it.</p>' +
+      (isMgr() ? '<button class="btn" onclick="S.tab=\'manage\';renderApp()">Go to ' + (isAdmin() ? 'Admin' : 'Manage') + '</button>' : '') + '</div></div>';
+    return;
+  }
+  var st = me.state;
+  var bigCls = st === 'off' ? 'in' : st === 'working' ? 'out' : 'brk';
+  var bigLbl = st === 'off' ? 'CLOCK IN' : st === 'working' ? 'CLOCK OUT' : st === 'break' ? 'END BREAK' : 'END LUNCH';
+  var bigType = st === 'off' ? 'IN' : st === 'working' ? 'OUT' : st === 'break' ? 'BREAK_END' : 'LUNCH_END';
+  var o = parts(new Date());
+  var tw = me.thisWeek;
+  var html = '<div class="narrow">' +
+    '<div class="card" style="text-align:center">' +
+    '<div class="muted small">' + esc(fmtDate(todayYmd(), { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>' +
+    '<div style="font-size:20px;font-weight:800;margin:2px 0 10px">Hi, ' + esc(me.profile.firstName) + '</div>' +
+    stateChip(st) +
+    (st !== 'off' ? '<div class="timer" id="tmr">0:00:00</div><div class="muted tiny" id="tmrl"></div>' : '') +
+    '<div class="bigwrap"><button class="big ' + bigCls + '" id="bigbtn" data-type="' + bigType + '">' + bigLbl + '<small>' + (st === 'off' ? 'Hold 2 sec to start' : st === 'working' ? 'Hold 2 sec to end shift' : 'Hold 2 sec · back to work') + '</small></button></div>' +
+    (st === 'working' ? '<div class="slides">' + slideHtml('BREAK_START', 'Slide to start break ☕', '') + slideHtml('LUNCH_START', 'Slide to start lunch 🍽️', '') + '</div>' : '') +
+    (st === 'break' || st === 'lunch' ? '<div class="slides">' + slideHtml('OUT', 'Slide to clock out for the day', 'red') + '</div>' : '') +
+    '<div class="loc" id="locline"></div>' +
+    '</div>' +
+    (KIOSK ? '' :
+      '<div class="card"><div class="row"><div class="grow"><div class="muted small">This week (Mon–Sun)</div><div style="font-size:26px;font-weight:800">' + hrs(tw.total) + ' <span class="small muted">hrs</span></div></div>' +
+      (tw.otEligible && tw.overOvertime ? '<span class="badge bg-r">Overtime ' + hrs(tw.overtime) + 'h</span>' : tw.nearOvertime ? '<span class="badge bg-a">Close to ' + tw.otThreshold + 'h</span>' : '') +
+      '<button class="btn sec sm" onclick="S.tab=\'hours\';renderApp()">Details</button></div></div>') +
+    '<div class="card"><h3>Today</h3><div class="small muted" style="margin:-4px 0 8px">' + todayLine(me) + '</div>' + (me.todayPunches.length ? '<ul class="tl">' + me.todayPunches.map(function (p) {
+      return '<li><div class="t">' + fmtTime(p.ts) + '</div><div class="grow"><div class="b">' + TYPE[p.type] + '</div><div class="muted tiny">' + esc(p.onSite ? p.locationName : p.address) + (p.onSite ? ' <span class="badge bg-g">On site</span>' : '') + (p.edited ? ' <span class="badge bg-b">Edited</span>' : '') + '</div></div></li>';
+    }).join('') + '</ul>' : '<div class="muted small">No punches yet today.</div>') + '</div>' +
+    (KIOSK ? '' : '<div style="text-align:center;margin-bottom:30px"><button class="btn ghost" id="fixbtn">Something wrong with your time? Request a fix</button></div>') +
+    '</div>';
+  v.innerHTML = html;
+  paintLoc(); getLoc(false);
+  var bb = $('#bigbtn'); holdify(bb, 2000, function () { punch(bb.dataset.type, bb); });
+  $$('.slide[data-p]').forEach(function (s) { slidify(s, function () { punch(s.dataset.p, s); }); });
+  if ($('#fixbtn')) $('#fixbtn').onclick = requestFix;
+  clearInterval(TICK);
+  if (st !== 'off') {
+    var tick = function () {
+      var el = $('#tmr'); if (!el) return clearInterval(TICK);
+      var start = new Date(me.shiftStart || me.since).getTime();
+      el.textContent = clockDur(Date.now() - start);
+      $('#tmrl').textContent = (st === 'working' ? 'Shift started ' : STATE[st] + ' since ') + fmtTime(st === 'working' ? me.shiftStart : me.since);
+    };
+    tick(); TICK = setInterval(tick, 1000);
+  }
+}
+
+function punch(type, btn) {
+  if (type === 'OUT' && !confirm('Clock out now?')) return;
+  busy(btn, true);
+  getLoc(true).then(function (loc) {
+    var d = { type: type, kiosk: KIOSK };
+    if (loc) { d.lat = loc.lat; d.lng = loc.lng; d.acc = loc.acc; }
+    return call('punch', d);
+  }).then(function (r) {
+    S.me = r.me;
+    var p = r.punch;
+    if (KIOSK) return kioskConfirm(p);
+    toast(TYPE[p.type] + ' at ' + fmtTime(p.ts) + (p.onSite ? ' · ' + p.locationName : ''));
+    renderApp();
+  }).catch(function (e) { fail(e); renderApp(); });
+}
+
+function todayLine(me) {
+  var t = me.todaySummary || { hours: 0, breakMin: 0, lunchMin: 0 };
+  return '<b style="color:var(--ink)">' + hrs(t.hours) + ' h</b> paid today' +
+    (t.breakMin ? ' · Break ' + t.breakMin + 'm (' + (me.settings.breakPaid ? 'paid' : 'unpaid') + ')' : '') +
+    (t.lunchMin ? ' · Lunch ' + t.lunchMin + 'm (' + (me.settings.lunchPaid ? 'paid' : 'unpaid') + ')' : '');
+}
+
+function slideHtml(type, label, cls) {
+  return '<div class="slide ' + cls + '" data-p="' + type + '" role="button" tabindex="0" aria-label="' + esc(label.replace(/[^\w ]/g, '').trim()) + '"><div class="slide-fill"></div><div class="slide-lbl">' + label + '</div><div class="knob" aria-hidden="true">›</div></div>';
+}
+
+/** Press-and-hold: runs done() after ms of continuous press; a short tap shows a hint. */
+function holdify(btn, ms, done) {
+  var ring = document.createElement('span'); ring.className = 'ring'; btn.appendChild(ring);
+  var t0 = 0, raf = 0;
+  function step() {
+    var p = Math.min(1, (Date.now() - t0) / ms);
+    btn.style.setProperty('--p', (p * 100) + '%');
+    if (p >= 1) { t0 = 0; btn.classList.remove('holding'); try { navigator.vibrate && navigator.vibrate(35); } catch (e) {} done(); }
+    else raf = requestAnimationFrame(step);
+  }
+  btn.addEventListener('pointerdown', function (e) { if (btn.disabled) return; e.preventDefault(); t0 = Date.now(); btn.classList.add('holding'); raf = requestAnimationFrame(step); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
+    btn.addEventListener(ev, function () {
+      if (!t0) return;
+      cancelAnimationFrame(raf); btn.classList.remove('holding');
+      if (Date.now() - t0 < ms) { btn.style.setProperty('--p', '0%'); if (ev === 'pointerup') toast('Press and hold for 2 seconds'); }
+      t0 = 0;
+    });
+  });
+  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  btn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (confirm(btn.textContent.replace(/Hold.*/, '').trim() + '?')) done(); } });
+  btn.addEventListener('click', function (e) { e.preventDefault(); });
+}
+
+/** Slide-to-confirm: drag the knob to the end to run done(). */
+function slidify(el, done) {
+  var knob = el.querySelector('.knob'), fill = el.querySelector('.slide-fill');
+  var x0 = 0, dx = 0, max = 0, active = false;
+  function set(v) { knob.style.transform = 'translateX(' + v + 'px)'; fill.style.width = (v + 58) + 'px'; }
+  knob.addEventListener('pointerdown', function (e) { e.preventDefault(); active = true; x0 = e.clientX; dx = 0; max = el.clientWidth - knob.offsetWidth - 10; try { knob.setPointerCapture(e.pointerId); } catch (er) {} knob.style.transition = fill.style.transition = ''; });
+  knob.addEventListener('pointermove', function (e) { if (!active) return; dx = Math.max(0, Math.min(max, e.clientX - x0)); set(dx); });
+  function end() {
+    if (!active) return; active = false;
+    if (dx >= max * 0.9) { set(max); try { navigator.vibrate && navigator.vibrate(35); } catch (e) {} done(); }
+    else { knob.style.transition = 'transform .2s'; fill.style.transition = 'width .2s'; set(0); }
+    dx = 0;
+  }
+  knob.addEventListener('pointerup', end); knob.addEventListener('pointercancel', end);
+  el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); done(); } });
+}
+
+function kioskConfirm(p) {
+  var good = p.type === 'IN' || /END/.test(p.type);
+  var c = document.createElement('div'); c.className = 'confirm';
+  c.style.background = p.type === 'OUT' ? '#b91c1c' : good ? '#15803d' : '#b45309';
+  c.innerHTML = '<div><div class="ic">' + (p.type === 'OUT' ? '👋' : '✅') + '</div><h1>' + TYPE[p.type] + '</h1><div style="font-size:20px">' + esc(S.me.profile.name) + ' · ' + fmtTime(p.ts) + '</div><div style="opacity:.85;margin-top:6px">' + esc(p.onSite ? p.locationName : p.address) + '</div><p style="opacity:.7;margin-top:24px">Signing out…</p></div>';
+  document.body.appendChild(c);
+  setTimeout(function () { c.remove(); signOut(false); }, 3500);
+}
+
+function requestFix() {
+  modal('Request a time fix', '<p class="muted small" style="margin-top:0">You can\'t change your own time. Tell your manager what happened and they\'ll fix it.</p>' +
+    '<label class="f"><span>What happened?</span><select class="in" name="punchType"><option value="IN">I forgot to clock in</option><option value="OUT">I forgot to clock out</option><option value="BREAK_START">I forgot to log a break / lunch</option><option value="">Other / wrong time</option></select></label>' +
+    '<label class="f"><span>When should it have been?</span><input class="in" type="datetime-local" name="requestedTime" value="' + localInput() + '"></label>' +
+    '<label class="f"><span>Details</span><textarea class="in" name="note" rows="3" placeholder="e.g. Clocked in late — started at the Spartanburg game at 6:00 PM"></textarea></label>',
+    [{ label: 'Cancel', cls: 'sec' }, {
+      label: 'Send request', onClick: function (btn) {
+        var v = formVals($('#mdb')); if (!v.note.trim()) return toast('Please add details', true);
+        busy(btn, true);
+        call('requestFix', v).then(function () { closeModal(); toast('Request sent to your manager'); }).catch(function (e) { busy(btn, false); fail(e); });
+      }
+    }]);
+}
+
+// ─────────── My hours ───────────
+function weekCard(w, title, isCurrent) {
+  var max = Math.max(8, Math.max.apply(null, w.days.map(function (d) { return d.hours; })));
+  var today = todayYmd();
+  return '<div class="card"><div class="row"><div class="grow"><h3 style="margin:0">' + title + '</h3><div class="muted small">' + fmtDate(w.weekStart, { weekday: undefined }) + ' – ' + fmtDate(w.weekEnd, { weekday: undefined }) + '</div></div>' +
+    '<div class="right"><div style="font-size:26px;font-weight:800">' + hrs(w.total) + '</div><div class="muted tiny">hours</div></div></div>' +
+    '<div class="bars">' + w.days.map(function (d) { return '<div class="bar' + (isCurrent && d.date === today ? ' today' : '') + '" style="height:' + Math.max(2, d.hours / max * 100) + '%" title="' + hrs(d.hours) + 'h"></div>'; }).join('') + '</div>' +
+    '<div class="barlbl">' + w.days.map(function (d) { return '<div><b>' + (d.hours ? hrs(d.hours) : '–') + '</b>' + fmtDate(d.date, { month: undefined, day: undefined }) + '</div>'; }).join('') + '</div>' +
+    (w.otEligible ? '<div class="row small" style="margin-top:12px"><span class="badge bg-x">Regular ' + hrs(w.regular) + 'h</span><span class="badge ' + (w.overtime > 0 ? 'bg-r' : 'bg-x') + '">Overtime ' + hrs(w.overtime) + 'h</span><span class="muted tiny">Overtime after ' + w.otThreshold + 'h / week</span></div>' : '') +
+    '</div>';
+}
+function viewHours() {
+  var me = S.me;
+  $('#view').innerHTML = '<div class="narrow"><div class="card"><h3>Today</h3><div class="small">' + todayLine(me) + '</div></div>' + weekCard(me.thisWeek, 'This week', true) + weekCard(me.lastWeek, 'Last week', false) +
+    '<p class="muted tiny" style="text-align:center">Paid hours ' + (me.settings.lunchPaid ? 'include' : 'exclude') + ' lunch and ' + (me.settings.breakPaid ? 'include' : 'exclude') + ' breaks.</p>' +
+    '<button class="btn sec block" onclick="S.tab=\'history\';renderApp()">See full history</button></div>';
+}
+
+// ─────────── History (shared) ───────────
+function rangeFor(key) {
+  var t = todayYmd(), ws = weekStartYmd();
+  switch (key) {
+    case 'this': return [ws, addDays(ws, 6)];
+    case 'last': return [addDays(ws, -7), addDays(ws, -1)];
+    case '30': return [addDays(t, -30), t];
+    case '90': return [addDays(t, -90), t];
+    case 'year': return [t.slice(0, 4) + '-01-01', t];
+    default: return ['2000-01-01', t];
+  }
+}
+function rangePicker(id, def) {
+  return '<div class="row" style="margin-bottom:12px"><select class="in" id="' + id + '" style="max-width:220px">' +
+    [['this', 'This week'], ['last', 'Last week'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom…']].map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === def ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select><span id="' + id + 'c" class="row hidden"><input class="in" type="date" id="' + id + 'f" style="width:auto"><input class="in" type="date" id="' + id + 't" style="width:auto"><button class="btn sm" id="' + id + 'go">Go</button></span></div>';
+}
+function bindRange(id, cb) {
+  var sel = $('#' + id);
+  sel.onchange = function () {
+    if (sel.value === 'custom') { $('#' + id + 'c').classList.remove('hidden'); var r = rangeFor('30'); $('#' + id + 'f').value = r[0]; $('#' + id + 't').value = r[1]; }
+    else { $('#' + id + 'c').classList.add('hidden'); var r2 = rangeFor(sel.value); cb(r2[0], r2[1]); }
+  };
+  $('#' + id + 'go').onclick = function () { cb($('#' + id + 'f').value, $('#' + id + 't').value); };
+}
+
+function shiftHtml(sh, editable) {
+  var t = sh.inTs ? fmtTime(sh.inTs) : '?';
+  var o = sh.outTs ? fmtTime(sh.outTs) : sh.open ? 'now' : '?';
+  return '<div class="shift"><div class="hd" onclick="this.nextSibling.classList.toggle(\'hidden\')">' +
+    '<div class="grow"><div class="b">' + fmtDate(sh.date) + ' <span class="muted" style="font-weight:500">· ' + t + ' – ' + o + '</span></div>' +
+    '<div class="muted tiny">' + esc(sh.inPlace || '') + (sh.breakMin ? ' · break ' + sh.breakMin + 'm' : '') + (sh.lunchMin ? ' · lunch ' + sh.lunchMin + 'm' : '') + '</div>' +
+    '<div>' + flagBadges(sh.flags) + '</div></div><div class="hrs">' + hrs(sh.hours) + '<div class="muted tiny" style="font-weight:500">hrs</div></div></div>' +
+    '<div class="det hidden">' + sh.punches.map(function (p) {
+      return '<div class="prow"><div class="pt">' + TYPE[p.type] + '</div><div style="width:70px" class="b">' + fmtTime(p.ts) + '</div><div class="grow muted tiny">' + esc(p.onSite ? p.locationName : p.address) +
+        (p.source !== 'self' ? ' · by ' + esc(p.byName) : '') + (p.note ? ' · “' + esc(p.note) + '”' : '') +
+        (p.lat ? ' · <a href="https://maps.google.com/?q=' + p.lat + ',' + p.lng + '" target="_blank">map</a>' : '') + '</div>' +
+        (editable ? '<button class="btn ghost sm" data-edit="' + p.id + '" data-ts="' + p.ts + '" data-type="' + p.type + '">Edit</button><button class="btn ghost sm" style="color:var(--red)" data-del="' + p.id + '">Remove</button>' : '') + '</div>';
+    }).join('') + '</div></div>';
+}
+
+function historyBlock(res, editable) {
+  if (!res.shifts.length) return '<div class="card empty">No shifts in this range.</div>';
+  var byWeek = {};
+  res.shifts.forEach(function (s) { (byWeek[s.weekStart] = byWeek[s.weekStart] || []).push(s); });
+  var wk = {}; res.weeks.forEach(function (w) { wk[w.weekStart] = w; });
+  return Object.keys(byWeek).sort().reverse().map(function (w) {
+    var sum = wk[w];
+    return '<div class="weekhd"><span>Week of ' + fmtDate(w, { weekday: undefined }) + '</span><span>' + (sum ? hrs(sum.total) + ' hrs' + (sum.overtime > 0 ? ' <span class="badge bg-r">OT ' + hrs(sum.overtime) + '</span>' : '') : '') + '</span></div>' +
+      byWeek[w].map(function (s) { return shiftHtml(s, editable); }).join('');
+  }).join('');
+}
+
+function viewHistory() {
+  var v = $('#view');
+  v.innerHTML = '<div class="narrow">' + rangePicker('hr', '30') + '<div id="hl"><div class="loading"><span class="spin"></span></div></div><div id="myreq"></div></div>';
+  var go = function (f, t) {
+    $('#hl').innerHTML = '<div class="loading"><span class="spin"></span></div>';
+    call('myHistory', { from: f, to: t }).then(function (r) { var el = $('#hl'); if (el) el.innerHTML = historyBlock(r, false); }).catch(fail);
+  };
+  bindRange('hr', go);
+  var r = rangeFor('30'); go(r[0], r[1]);
+  call('myRequests').then(function (rows) {
+    if (!rows.length) return;
+    if (!$('#myreq')) return;
+    $('#myreq').innerHTML = '<div class="card" style="margin-top:16px"><h3>My fix requests</h3>' + rows.map(function (q) {
+      return '<div class="prow"><div class="grow"><div class="b">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.resolution ? ' · ' + esc(q.resolution) : '') + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + q.status + '</span></div>';
+    }).join('') + '</div>';
+  }).catch(function () {});
+}
+
