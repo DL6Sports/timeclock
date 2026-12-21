@@ -231,7 +231,7 @@ function viewClock() {
     '<div class="card"><h3>Today</h3><div class="small muted" style="margin:-4px 0 8px">' + todayLine(me) + '</div>' + (me.todayPunches.length ? '<ul class="tl">' + me.todayPunches.map(function (p) {
       return '<li><div class="t">' + fmtTime(p.ts) + '</div><div class="grow"><div class="b">' + TYPE[p.type] + '</div><div class="muted tiny">' + esc(p.onSite ? p.locationName : p.address) + (p.onSite ? ' <span class="badge bg-g">On site</span>' : '') + (p.edited ? ' <span class="badge bg-b">Edited</span>' : '') + '</div></div></li>';
     }).join('') + '</ul>' : '<div class="muted small">No punches yet today.</div>') + '</div>' +
-    (KIOSK ? '' : '<div style="text-align:center;margin-bottom:30px"><button class="btn ghost" id="fixbtn">Something wrong with your time? Request a fix</button></div>') +
+    (KIOSK ? '' : fixCard()) +
     '</div>';
   v.innerHTML = html;
   paintLoc(); getLoc(false);
@@ -356,7 +356,14 @@ function viewHours() {
   var me = S.me;
   $('#view').innerHTML = '<div class="narrow"><div class="card"><h3>Today</h3><div class="small">' + todayLine(me) + '</div></div>' + weekCard(me.thisWeek, 'This week', true) + weekCard(me.lastWeek, 'Last week', false) +
     '<p class="muted tiny" style="text-align:center">Paid hours ' + (me.settings.lunchPaid ? 'include' : 'exclude') + ' lunch and ' + (me.settings.breakPaid ? 'include' : 'exclude') + ' breaks.</p>' +
-    '<button class="btn sec block" onclick="S.tab=\'history\';renderApp()">See full history</button></div>';
+    '<button class="btn sec block" onclick="S.tab=\'history\';renderApp()">See full history</button>' + fixCard() + '</div>';
+  $('#fixbtn').onclick = requestFix;
+}
+
+function fixCard() {
+  return '<div class="card" style="text-align:center;margin-top:14px"><div class="small muted" style="margin-bottom:10px">Something wrong with your time?</div>' +
+    '<button class="btn block" id="fixbtn" style="background:var(--ink2)">Request a fix</button>' +
+    '<div class="tiny muted" style="margin-top:8px">Your manager will review it and fix your hours.</div></div>';
 }
 
 // ─────────── History (shared) ───────────
