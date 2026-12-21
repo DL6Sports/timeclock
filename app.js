@@ -221,7 +221,7 @@ function viewClock() {
     (st !== 'off' ? '<div class="timer" id="tmr">0:00:00</div><div class="muted tiny" id="tmrl"></div>' : '') +
     '<div class="bigwrap"><button class="big ' + bigCls + '" id="bigbtn" data-type="' + bigType + '">' + bigLbl + '<small>' + (st === 'off' ? 'Hold 2 sec to start' : st === 'working' ? 'Hold 2 sec to end shift' : 'Hold 2 sec · back to work') + '</small></button></div>' +
     (st === 'working' ? '<div class="slides">' + slideHtml('BREAK_START', 'Slide to start break ☕', '') + slideHtml('LUNCH_START', 'Slide to start lunch 🍽️', '') + '</div>' : '') +
-    (st === 'break' || st === 'lunch' ? '<div class="slides">' + slideHtml('OUT', 'Slide to clock out for the day', 'red') + '</div>' : '') +
+    (st === 'break' || st === 'lunch' ? '<div class="slides">' + slideHtml('OUT', 'Slide to clock out', 'red') + '</div>' : '') +
     '<div class="loc" id="locline"></div>' +
     '</div>' +
     (KIOSK ? '' :
@@ -274,7 +274,7 @@ function todayLine(me) {
 }
 
 function slideHtml(type, label, cls) {
-  return '<div class="slide ' + cls + '" data-p="' + type + '" role="button" tabindex="0" aria-label="' + esc(label.replace(/[^\w ]/g, '').trim()) + '"><div class="slide-fill"></div><div class="slide-lbl">' + label + '</div><div class="knob" aria-hidden="true">›</div></div>';
+  return '<div class="slide ' + cls + '" data-p="' + type + '" role="button" tabindex="0" aria-label="' + esc(label.replace(/[^\w ]/g, '').trim()) + '"><div class="slide-fill"></div><div class="slide-lbl">' + label + '</div><div class="knob" aria-hidden="true">›››</div></div>';
 }
 
 /** Press-and-hold: runs done() after ms of continuous press; a short tap shows a hint. */
@@ -305,7 +305,7 @@ function holdify(btn, ms, done) {
 function slidify(el, done) {
   var knob = el.querySelector('.knob'), fill = el.querySelector('.slide-fill');
   var x0 = 0, dx = 0, max = 0, active = false;
-  function set(v) { knob.style.transform = 'translateX(' + v + 'px)'; fill.style.width = (v + 58) + 'px'; }
+  function set(v) { knob.style.transform = 'translateX(' + v + 'px)'; fill.style.width = (v + knob.offsetWidth + 10) + 'px'; }
   knob.addEventListener('pointerdown', function (e) { e.preventDefault(); active = true; x0 = e.clientX; dx = 0; max = el.clientWidth - knob.offsetWidth - 10; try { knob.setPointerCapture(e.pointerId); } catch (er) {} knob.style.transition = fill.style.transition = ''; });
   knob.addEventListener('pointermove', function (e) { if (!active) return; dx = Math.max(0, Math.min(max, e.clientX - x0)); set(dx); });
   function end() {
