@@ -2,7 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '8'; // must match <meta name="build"> in index.html; bump both on every release
+var BUILD = '9'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -180,8 +180,8 @@ function renderApp() {
   if (!KIOSK && me.invoiceTool) tabs.push(['invoices', 'Invoices']);
   if (!KIOSK && isMgr()) tabs.push(['manage', isAdm() ? 'Admin' : 'Manage']);
   $('#app').innerHTML =
-    '<div class="top"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' +
-    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? '👑 ' : '') + esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
+    '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' + (me.role === 'admin' ? '<div class="prespill">President Admin</div>' : '') +
+    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? esc(p.position || '') : esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '')) + '</span></div>' +
     '<button class="iconbtn" id="lo">Sign out</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
     '<div class="wrap" id="view"></div>';
