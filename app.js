@@ -2,7 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '13';
+var BUILD = '14';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
 var APP_VERSION = 'BETA 1.0'; // must match <meta name="build"> in index.html; bump both on every release

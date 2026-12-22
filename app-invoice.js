@@ -19,7 +19,7 @@ function loadScript(src) {
 function viewInvoices() {
   var subs = [['invoice', 'Invoice'], ['details', 'My details'], ['files', 'PDF files']];
   $('#view').innerHTML = '<div class="invwrap"><div class="subtabs">' + subs.map(function (t) { return '<button data-s="' + t[0] + '" class="' + (INV.sub === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div><div id="iv"><div class="loading"><span class="spin"></span></div></div></div>';
-  $$('.subtabs button').forEach(function (b) { b.onclick = function () { INV.sub = b.dataset.s; viewInvoices(); }; });
+  $$('.subtabs button').forEach(function (b) { b.onclick = function () { INV.sub = b.dataset.s; INV.trashView = false; viewInvoices(); }; });
   (INV.setup ? Promise.resolve(INV.setup) : call('invoiceSetup').then(function (s) { INV.setup = s; return s; })).then(function (s) {
     if (!$('#iv')) return;
     ({ invoice: invInvoice, details: invDetails, files: invFiles }[INV.sub])(s);
@@ -216,8 +216,11 @@ function invoiceTable(list, holder, zipName, opt) {
 
 // ── PDF files ──
 function invFiles() {
+  if (INV.trashView) return invTrash();
   $('#iv').innerHTML = '<div class="card"><h3>My PDF invoices</h3><p class="muted small" style="margin-top:0">Every invoice you save is kept here, so you can download it again any time. Need to change one? Tap <b>Edit</b>, make your changes and press Save Updated PDF. It keeps the same number and replaces the saved copy.</p><div id="ifl"><div class="loading"><span class="spin"></span></div></div></div>' +
-    '<div class="card trashcard"><div class="trashhead"><div class="b">🗑 Trash</div><div class="muted small">Deleted invoices wait here for 30 days in case you need them back. After that they’re removed for good.</div></div><div id="itr"><div class="loading"><span class="spin"></span></div></div></div>';
+    '<div class="card trashcard" style="text-align:center"><div class="small muted" style="margin-bottom:10px">Looking for an invoice you deleted?</div>' +
+    '<button class="btn block" id="itrbtn" style="background:var(--ink2)">🗑 View Trash</button>' +
+    '<div class="tiny muted" style="margin-top:8px">Deleted invoices are kept for 30 days in case you need them back.</div></div>';
   var zip = 'DL6-invoices-' + S.me.profile.name.replace(/\s+/g, '-');
   var edit = function (id, b) {
     busy(b, true);
@@ -233,6 +236,15 @@ function invFiles() {
     call('deleteInvoices', { ids: ids }).then(function (r) { toast(r.moved + ' invoice' + (r.moved === 1 ? '' : 's') + ' moved to Trash'); INV.setup = null; INV.editing = null; INV.number = null; invFiles(); }).catch(function (e) { busy(b, false); fail(e); });
   };
   call('myInvoices').then(function (list) { if ($('#ifl')) invoiceTable(list, $('#ifl'), zip, { onEdit: edit, onDelete: del }); }).catch(fail);
+  $('#itrbtn').onclick = function () { INV.trashView = true; invFiles(); window.scrollTo(0, 0); };
+  call('myTrash').then(function (list) { var b = $('#itrbtn'); if (b) b.textContent = '🗑 View Trash' + (list.length ? ' (' + list.length + ')' : ' · empty'); }).catch(function () {});
+}
+
+// Trash opens as its own page inside PDF files, with a back arrow.
+function invTrash() {
+  $('#iv').innerHTML = '<button class="btn ghost sm" id="itrback" style="padding-left:0;margin-bottom:8px">← Back to PDF files</button>' +
+    '<div class="card"><h3>🗑 Trash</h3><p class="muted small" style="margin-top:0">Deleted invoices wait here for 30 days in case you need them back. After that they’re removed for good. Restore puts an invoice back in your PDF files.</p><div id="itr"><div class="loading"><span class="spin"></span></div></div></div>';
+  $('#itrback').onclick = function () { INV.trashView = false; invFiles(); window.scrollTo(0, 0); };
   call('myTrash').then(function (list) { if ($('#itr')) trashTable(list, $('#itr')); }).catch(fail);
 }
 
