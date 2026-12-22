@@ -449,20 +449,25 @@ function locForm(l) {
 }
 
 // ─────────── Admin: settings / audit / data ───────────
-var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)', maxAdmins: 'Most Admins allowed', helpEmail: 'Help requests go to (email)',
+var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)', maxAdmins: 'Most Admins allowed', weekStart: 'Work week starts on', helpEmail: 'Help requests go to (email)',
   sopPresident: 'Manual link: President Admin', sopAdmin: 'Manual link: Admins', sopManager: 'Manual link: Managers', sopStaff: 'Manual link: Staff' };
 function mSettings() {
   mv('<div class="loading"><span class="spin"></span></div>');
   call('getSettings').then(function (rows) {
+    var ws = rows.filter(function (r) { return r.key === 'weekStart'; })[0], was = ws ? ws.value : 'MON';
+    if (ws) { rows = rows.filter(function (r) { return r !== ws; }); var at = rows.map(function (r) { return r.key; }).indexOf('overtimeHours'); rows.splice(at + 1, 0, ws); }
     mv('<div class="card narrow" style="margin:0"><h3>Settings</h3>' + rows.map(function (r) {
+      if (r.key === 'weekStart') return '<label class="f"><span>' + esc(SET_LBL.weekStart) + ' <span class="muted" style="font-weight:400">— Sets “This week”, weekly totals, overtime, exports and 1099 invoice weeks for everyone. Monday is the default.</span></span><select class="in" name="weekStart">' +
+        '<option value="MON"' + (r.value !== 'SUN' ? ' selected' : '') + '>Monday (Monday–Sunday) · default</option><option value="SUN"' + (r.value === 'SUN' ? ' selected' : '') + '>Sunday (Sunday–Saturday)</option></select></label>';
       var isBool = r.value === 'true' || r.value === 'false';
       return isBool ? '<label class="chk"><input type="checkbox" name="' + esc(r.key) + '"' + (r.value === 'true' ? ' checked' : '') + '><span><b>' + esc(SET_LBL[r.key] || r.key) + '</b><br><span class="muted tiny">' + esc(r.description) + '</span></span></label>'
         : '<label class="f"><span>' + esc(SET_LBL[r.key] || r.key) + ' <span class="muted" style="font-weight:400">— ' + esc(r.description) + '</span></span><input class="in" name="' + esc(r.key) + '" value="' + esc(r.value) + '"></label>';
     }).join('') + '<button class="btn gold" id="svs">Save settings</button></div>');
     $('#svs').onclick = function () {
       var v = formVals($('#mv')); Object.keys(v).forEach(function (k) { if (typeof v[k] === 'boolean') v[k] = v[k] ? 'true' : 'false'; });
+      if (v.weekStart && v.weekStart !== (was === 'SUN' ? 'SUN' : 'MON') && !confirm('Change the work week to ' + (v.weekStart === 'SUN' ? 'Sunday–Saturday' : 'Monday–Sunday') + '?\n\nEvery week in the app, including past weeks, will be grouped this way: weekly totals, overtime, payroll exports and 1099 invoice weeks. Best done at the start of a pay period.')) return;
       var b = this; busy(b, true);
-      call('saveSettings', v).then(function () { busy(b, false); toast('Settings saved'); }).catch(function (e) { busy(b, false); fail(e); });
+      call('saveSettings', v).then(function () { busy(b, false); toast('Settings saved'); if (v.weekStart) { S.cfg.weekStart = v.weekStart; if (S.me.settings) S.me.settings.weekStart = v.weekStart; } }).catch(function (e) { busy(b, false); fail(e); });
     };
   }).catch(fail);
 }

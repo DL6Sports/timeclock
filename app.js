@@ -2,7 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '15';
+var BUILD = '16';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
 var APP_VERSION = 'BETA 1.0'; // must match <meta name="build"> in index.html; bump both on every release
@@ -65,7 +65,9 @@ function fmtDT(ts) { if (!ts) return '—'; var d = new Date(ts); return d.toLoc
 function localInput(ts) { var o = parts(ts ? new Date(ts) : new Date()); return o.year + '-' + o.month + '-' + o.day + 'T' + o.hour + ':' + o.minute; }
 function todayYmd() { var o = parts(new Date()); return o.year + '-' + o.month + '-' + o.day; }
 function addDays(ymd, n) { var p = ymd.split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12)); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-function weekStartYmd() { var o = parts(new Date()); var map = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }; return addDays(todayYmd(), -map[o.weekday]); }
+function weekStartDay() { var w = (S.me && S.me.settings && S.me.settings.weekStart) || (S.cfg && S.cfg.weekStart) || 'MON'; return w === 'SUN' ? 'SUN' : 'MON'; }
+function weekLabel() { return weekStartDay() === 'SUN' ? 'Sun–Sat' : 'Mon–Sun'; }
+function weekStartYmd() { var o = parts(new Date()); var map = weekStartDay() === 'SUN' ? { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } : { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }; return addDays(todayYmd(), -map[o.weekday]); }
 function dur(ms) { ms = Math.max(0, ms); var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000); return h + 'h ' + (m < 10 ? '0' : '') + m + 'm'; }
 function clockDur(ms) { ms = Math.max(0, ms); var h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000); return h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s; }
 function hrs(n) { return (Math.round((n || 0) * 100) / 100).toFixed(2); }
@@ -242,7 +244,7 @@ function viewClock() {
     '<div class="loc" id="locline"></div>' +
     '</div>' +
     (KIOSK ? '' :
-      '<div class="card"><div class="row"><div class="grow"><div class="muted small">This week (Mon–Sun)</div><div style="font-size:26px;font-weight:800">' + hrs(tw.total) + ' <span class="small muted">hrs</span></div></div>' +
+      '<div class="card"><div class="row"><div class="grow"><div class="muted small">This week (' + weekLabel() + ')</div><div style="font-size:26px;font-weight:800">' + hrs(tw.total) + ' <span class="small muted">hrs</span></div></div>' +
       (tw.otEligible && tw.overOvertime ? '<span class="badge bg-r">Overtime ' + hrs(tw.overtime) + 'h</span>' : tw.nearOvertime ? '<span class="badge bg-a">Close to ' + tw.otThreshold + 'h</span>' : '') +
       '<button class="btn sec sm" onclick="S.tab=\'hours\';renderApp()">Details</button></div></div>') +
     '<div class="card"><h3>Today</h3><div class="small muted" style="margin:-4px 0 8px">' + todayLine(me) + '</div>' + (me.todayPunches.length ? '<ul class="tl">' + me.todayPunches.map(function (p) {
