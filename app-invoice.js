@@ -31,18 +31,19 @@ function invInvoice(s) {
   if (!INV.from) { INV.from = s.weekStart; INV.to = ymdAdd(s.weekStart, 6); }
   if (!INV.number) INV.number = s.nextInvoice;
   $('#iv').innerHTML =
-    (INV.editing ? '<div class="hint" style="background:#fff1d6;color:#8a4b00"><span>✏️</span><span><b>Editing ' + esc(INV.editing) + '.</b> Change the dates or the weekly recap, then press Download PDF to replace the saved copy. Hours come from your punches, so fix those in History if needed. <button class="btn sec sm" id="inew" style="margin-left:6px">Start a new invoice instead</button></span></div>' : '') +
+    (INV.editing ? '<div class="hint" style="background:#fff1d6;color:#8a4b00"><span>✏️</span><span><b>Editing ' + esc(INV.editing) + '.</b> Change the dates or the weekly recap, then press <b>Save Updated PDF</b> to replace the saved copy. Your name, address, rates and payment info come from <b>My details</b>, so you can change those too. Hours come from your punches; fix those in History if needed.<span class="row" style="margin-top:8px;gap:8px"><button class="btn sm" id="ichg">Change My details</button><button class="btn sec sm" id="inew">Start a new invoice instead</button></span></span></div>' : '') +
     (s.saved ? '' : '<div class="hint"><span>📝</span><span><b>First time here?</b> Fill in <b>My details</b> once (your address, rate and how you get paid). They’ll be saved for every invoice after that. <button class="btn sm" id="godet" style="margin-left:6px">Go to My details</button></span></div>') +
     '<div class="grid3 invdates"><label class="f"><span>From</span><input class="in" type="date" id="ifrom" value="' + INV.from + '"></label>' +
     '<label class="f"><span>To</span><input class="in" type="date" id="ito" value="' + INV.to + '"></label>' +
     '<label class="f inum"><span>Invoice number</span><input class="in" id="inum" value="' + esc(INV.number) + '"></label></div>' +
-    '<div class="row" style="margin:-4px 0 14px"><button class="btn sec" id="ithis">This week</button><button class="btn sec" id="ilast">Last week</button><span class="grow"></span><button class="btn" id="ipdf"' + (s.saved ? '' : ' disabled') + '>Download PDF</button></div>' +
+    '<div class="row" style="margin:-4px 0 14px"><button class="btn sec" id="ithis">This week</button><button class="btn sec" id="ilast">Last week</button><span class="grow"></span><button class="btn" id="ipdf"' + (s.saved ? '' : ' disabled') + '>' + (INV.editing ? 'Save Updated PDF' : 'Save PDF') + '</button></div>' +
     '<label class="f"><span>Weekly recap (prints on the invoice)</span><textarea class="in" id="irecap" rows="4" placeholder="Completed this week:\n- …\nOngoing / next week:\n- …">' + esc(INV.recap) + '</textarea></label>' +
     '<div class="muted small" id="iopen" style="margin:-4px 0 10px"></div>' +
     '<div id="iprev" class="invprev"><div class="loading"><span class="spin"></span></div></div>' +
-    '<p class="muted tiny" style="margin-top:10px">Each time you press Download PDF, a copy is saved under <b>PDF files</b>. Using the same invoice number again replaces that copy.</p>';
+    '<p class="muted tiny" style="margin-top:10px">Save PDF downloads the invoice and keeps a copy under <b>PDF files</b>. Using the same invoice number again replaces that copy.</p>';
   if ($('#inew')) $('#inew').onclick = function () { INV.editing = null; INV.number = s.nextInvoice; INV.recap = ''; INV.from = s.weekStart; INV.to = ymdAdd(s.weekStart, 6); invInvoice(s); };
   if ($('#godet')) $('#godet').onclick = function () { INV.sub = 'details'; viewInvoices(); };
+  if ($('#ichg')) $('#ichg').onclick = function () { INV.sub = 'details'; viewInvoices(); window.scrollTo(0, 0); };
   var refresh = function () {
     INV.from = $('#ifrom').value; INV.to = $('#ito').value; INV.number = $('#inum').value.trim().toUpperCase();
     $('#iprev').innerHTML = '<div class="loading"><span class="spin"></span></div>';
@@ -62,12 +63,17 @@ function invInvoice(s) {
   $('#ipdf').onclick = function () {
     var b = this; busy(b, true);
     INV.number = $('#inum').value.trim().toUpperCase();
+    var res;
     Promise.all([loadScript('vendor/jspdf.umd.min.js?v=' + BUILD), call('saveInvoice', { from: $('#ifrom').value, to: $('#ito').value, number: INV.number, recap: INV.recap })]).then(function (r) {
-      var res = r[1];
+      res = r[1];
+      // Get the next number BEFORE the PDF opens: on iPad the app pauses while the PDF shows, which used to cut this request off.
+      return call('invoiceSetup').catch(function () { return null; });
+    }).then(function (s2) {
+      INV.number = null; INV.draft = null; INV.editing = null; INV.recap = '';
+      INV.setup = s2;
+      if (s2 && $('#iv') && INV.sub === 'invoice') { INV.number = s2.nextInvoice; invInvoice(s2); }
+      toast(res.replaced ? 'Saved · updated ' + res.invoice.number + ' in PDF files' : 'Saved · ' + res.invoice.number + ' is in PDF files');
       invoicePdf(res.invoice).save(res.invoice.number + '.pdf');
-      toast(res.replaced ? 'Downloaded · replaced the saved copy of ' + res.invoice.number : 'Downloaded · saved to PDF files');
-      INV.setup = null; INV.number = null; INV.draft = null; INV.editing = null; INV.recap = '';
-      return call('invoiceSetup').then(function (s2) { INV.setup = s2; if ($('#iv') && INV.sub === 'invoice') { INV.number = s2.nextInvoice; invInvoice(s2); } });
     }).catch(function (e) { busy(b, false); fail(e); });
   };
   refresh();
@@ -178,27 +184,41 @@ function downloadInvoices(ids, zipName, btn) {
 }
 
 /** A table of saved invoices with checkboxes and download buttons. */
-function invoiceTable(list, holder, zipName, onEdit) {
+function invoiceTable(list, holder, zipName, opt) {
+  opt = opt || {};
   if (!list.length) { holder.innerHTML = '<div class="empty">No invoices saved yet.</div>'; return; }
-  holder.innerHTML = '<div class="row" style="margin-bottom:10px"><label class="chk" style="margin:0"><input type="checkbox" class="iall"><span>Select all</span></label><span class="grow"></span><button class="btn sm idl">Download selected</button></div>' +
+  holder.innerHTML = '<div class="row" style="margin-bottom:10px;gap:8px"><label class="chk" style="margin:0"><input type="checkbox" class="iall"><span>Select all</span></label><span class="grow"></span>' +
+    '<button class="btn sm idl">Download selected</button>' + (opt.onDelete ? '<button class="btn sec sm idel" style="color:var(--red)">Delete selected</button>' : '') + '</div>' +
     '<div class="tscroll"><table class="t"><thead><tr><th></th><th>Invoice</th><th>Service period</th><th>Saved</th><th class="right">Hours</th><th class="right">Amount</th><th></th></tr></thead><tbody>' +
     list.map(function (r) {
-      return '<tr><td><input type="checkbox" class="isel" value="' + r.id + '"></td><td class="mono b">' + esc(r.number) + '</td><td>' + fmtDate(r.from, { weekday: undefined }) + ' – ' + fmtDate(r.to, { weekday: undefined }) + '</td><td class="muted small">' + esc(r.createdAt) + '</td>' +
-        '<td class="right mono">' + hrs(r.hours) + '</td><td class="right mono">' + money(r.total) + '</td><td class="right" style="white-space:nowrap">' + (onEdit ? '<button class="btn ghost sm" data-ed="' + r.id + '">Edit</button> ' : '') + '<button class="btn sec sm" data-one="' + r.id + '">PDF</button></td></tr>';
+      return '<tr><td><input type="checkbox" class="isel" value="' + r.id + '"></td><td class="mono b">' + esc(r.number) + (r.deletedAt ? '<div><span class="badge bg-a" style="font-family:inherit">In their trash · ' + r.daysLeft + ' days left</span></div>' : '') + '</td><td>' + fmtDate(r.from, { weekday: undefined }) + ' – ' + fmtDate(r.to, { weekday: undefined }) + '</td><td class="muted small">' + esc(r.createdAt) + '</td>' +
+        '<td class="right mono">' + hrs(r.hours) + '</td><td class="right mono">' + money(r.total) + '</td><td class="right" style="white-space:nowrap">' +
+        (opt.onEdit ? '<button class="btn ghost sm" data-ed="' + r.id + '">Edit</button> ' : '') + '<button class="btn sec sm" data-one="' + r.id + '">PDF</button>' +
+        (opt.onDelete ? ' <button class="btn ghost sm" style="color:var(--red)" data-del1="' + r.id + '">Delete</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' +
     '<p class="muted tiny" style="margin-bottom:0">' + list.length + ' invoice' + (list.length > 1 ? 's' : '') + ' · ' + money(list.reduce(function (a, r) { return a + r.total; }, 0)) + ' total. Several at once download as one .zip file.</p>';
   var sel = function () { return $$('.isel', holder).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); };
-  var upd = function () { var n = sel().length; $('.idl', holder).textContent = n ? 'Download selected (' + n + ')' : 'Download selected'; };
+  var upd = function () {
+    var n = sel().length;
+    $('.idl', holder).textContent = n ? 'Download selected (' + n + ')' : 'Download selected';
+    if ($('.idel', holder)) $('.idel', holder).textContent = n ? 'Delete selected (' + n + ')' : 'Delete selected';
+  };
   $('.iall', holder).onchange = function () { var on = this.checked; $$('.isel', holder).forEach(function (c) { c.checked = on; }); upd(); };
   $$('.isel', holder).forEach(function (c) { c.onchange = upd; });
   $('.idl', holder).onclick = function () { downloadInvoices(sel(), zipName, this); };
   $$('[data-one]', holder).forEach(function (b) { b.onclick = function () { downloadInvoices([b.dataset.one], zipName, b); }; });
-  if (onEdit) $$('[data-ed]', holder).forEach(function (b) { b.onclick = function () { onEdit(b.dataset.ed, b); }; });
+  if (opt.onEdit) $$('[data-ed]', holder).forEach(function (b) { b.onclick = function () { opt.onEdit(b.dataset.ed, b); }; });
+  if (opt.onDelete) {
+    $('.idel', holder).onclick = function () { var ids = sel(); if (!ids.length) return toast('Pick at least one invoice', true); opt.onDelete(ids, this); };
+    $$('[data-del1]', holder).forEach(function (b) { b.onclick = function () { opt.onDelete([b.dataset.del1], b); }; });
+  }
 }
 
 // ── PDF files ──
 function invFiles() {
-  $('#iv').innerHTML = '<div class="card"><h3>My PDF invoices</h3><p class="muted small" style="margin-top:0">Every invoice you download is kept here, so you can download it again any time. Need to change one? Tap <b>Edit</b> to open it on the Invoice tab, make your changes and download it again. It keeps the same number and replaces the saved copy.</p><div id="ifl"><div class="loading"><span class="spin"></span></div></div></div>';
+  $('#iv').innerHTML = '<div class="card"><h3>My PDF invoices</h3><p class="muted small" style="margin-top:0">Every invoice you save is kept here, so you can download it again any time. Need to change one? Tap <b>Edit</b>, make your changes and press Save Updated PDF. It keeps the same number and replaces the saved copy.</p><div id="ifl"><div class="loading"><span class="spin"></span></div></div></div>' +
+    '<div class="card trashcard"><div class="trashhead"><div class="b">🗑 Trash</div><div class="muted small">Deleted invoices wait here for 30 days in case you need them back. After that they’re removed for good.</div></div><div id="itr"><div class="loading"><span class="spin"></span></div></div></div>';
+  var zip = 'DL6-invoices-' + S.me.profile.name.replace(/\s+/g, '-');
   var edit = function (id, b) {
     busy(b, true);
     call('getInvoices', { ids: [id] }).then(function (rows) {
@@ -207,7 +227,34 @@ function invFiles() {
       INV.sub = 'invoice'; viewInvoices(); window.scrollTo(0, 0);
     }).catch(function (e) { busy(b, false); fail(e); });
   };
-  call('myInvoices').then(function (list) { if ($('#ifl')) invoiceTable(list, $('#ifl'), 'DL6-invoices-' + S.me.profile.name.replace(/\s+/g, '-'), edit); }).catch(fail);
+  var del = function (ids, b) {
+    if (!confirm('Move ' + (ids.length === 1 ? 'this invoice' : ids.length + ' invoices') + ' to Trash? You can restore ' + (ids.length === 1 ? 'it' : 'them') + ' for 30 days.')) return;
+    busy(b, true);
+    call('deleteInvoices', { ids: ids }).then(function (r) { toast(r.moved + ' invoice' + (r.moved === 1 ? '' : 's') + ' moved to Trash'); INV.setup = null; INV.editing = null; INV.number = null; invFiles(); }).catch(function (e) { busy(b, false); fail(e); });
+  };
+  call('myInvoices').then(function (list) { if ($('#ifl')) invoiceTable(list, $('#ifl'), zip, { onEdit: edit, onDelete: del }); }).catch(fail);
+  call('myTrash').then(function (list) { if ($('#itr')) trashTable(list, $('#itr')); }).catch(fail);
+}
+
+function trashTable(list, holder) {
+  if (!list.length) { holder.innerHTML = '<div class="empty" style="padding:12px">Trash is empty.</div>'; return; }
+  holder.innerHTML = '<div class="row" style="margin-bottom:10px"><label class="chk" style="margin:0"><input type="checkbox" class="tall"><span>Select all</span></label><span class="grow"></span><button class="btn sm trs">Restore selected</button></div>' +
+    '<div class="tscroll"><table class="t"><thead><tr><th></th><th>Invoice</th><th>Service period</th><th>Deleted</th><th class="right">Amount</th><th></th></tr></thead><tbody>' +
+    list.map(function (r) {
+      return '<tr><td><input type="checkbox" class="tsel" value="' + r.id + '"></td><td class="mono b">' + esc(r.number) + '</td><td>' + fmtDate(r.from, { weekday: undefined }) + ' – ' + fmtDate(r.to, { weekday: undefined }) + '</td>' +
+        '<td class="small">' + esc(r.deletedAt) + '<div><span class="badge ' + (r.daysLeft <= 5 ? 'bg-r' : 'bg-a') + '">' + (r.daysLeft ? r.daysLeft + ' day' + (r.daysLeft === 1 ? '' : 's') + ' left' : 'Removed tonight') + '</span></div></td>' +
+        '<td class="right mono">' + money(r.total) + '</td><td class="right"><button class="btn sec sm" data-rs="' + r.id + '">Restore</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+  var sel = function () { return $$('.tsel', holder).filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); };
+  var go = function (ids, b) {
+    if (!ids.length) return toast('Pick at least one invoice', true);
+    busy(b, true);
+    call('restoreInvoices', { ids: ids }).then(function (r) { toast(r.restored + ' invoice' + (r.restored === 1 ? '' : 's') + ' restored'); invFiles(); }).catch(function (e) { busy(b, false); fail(e); });
+  };
+  $('.tall', holder).onchange = function () { var on = this.checked; $$('.tsel', holder).forEach(function (c) { c.checked = on; }); $('.trs', holder).textContent = on ? 'Restore selected (' + sel().length + ')' : 'Restore selected'; };
+  $$('.tsel', holder).forEach(function (c) { c.onchange = function () { var n = sel().length; $('.trs', holder).textContent = n ? 'Restore selected (' + n + ')' : 'Restore selected'; }; });
+  $('.trs', holder).onclick = function () { go(sel(), this); };
+  $$('[data-rs]', holder).forEach(function (b) { b.onclick = function () { go([b.dataset.rs], b); }; });
 }
 
 // ── My details ──
@@ -215,7 +262,8 @@ function invDetails(s) {
   var d = s.details;
   var f = function (k, label, ph) { return '<label class="f"><span>' + label + '</span><input class="in" name="' + k + '" value="' + esc(d[k] || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '></label>'; };
   var ta = function (k, label, rows, ph) { return '<label class="f"><span>' + label + '</span><textarea class="in" name="' + k + '" rows="' + rows + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>' + esc(d[k] || '') + '</textarea></label>'; };
-  $('#iv').innerHTML = '<div class="card"><p class="muted small" style="margin-top:0">These details print on every invoice. Fill them in once; they’re saved for next time and you can change them whenever you need. Saved invoices can be opened by you and the President Admin.</p>' +
+  $('#iv').innerHTML = (INV.editing ? '<div class="hint" style="background:#fff1d6;color:#8a4b00"><span>✏️</span><span>You’re editing <b>' + esc(INV.editing) + '</b>. Change anything below and press <b>Save my details</b>, then go back and press <b>Save Updated PDF</b>. <button class="btn sm" id="iback" style="margin-left:6px">Back to the invoice</button></span></div>' : '') +
+    '<div class="card"><p class="muted small" style="margin-top:0">These details print on every invoice. Fill them in once; they’re saved for next time and you can change them whenever you need. Saved invoices can be opened by you and the President Admin.</p>' +
     '<div class="grid2">' + f('myName', 'Your name or business') + f('billTo', 'Bill to (company)') +
     ta('myAddress', 'Your address, email, phone', 3, 'Street\nCity, State ZIP\nemail · phone') + ta('billAddress', 'Company address / contact', 3, 'Attn: name, title\nStreet\nCity, State ZIP') + '</div>' +
     '<div class="grid3"><label class="f"><span>How you’re paid</span><select class="in" name="payType" id="ipt"><option value="hourly"' + (d.payType !== 'weekly' ? ' selected' : '') + '>By the hour</option><option value="weekly"' + (d.payType === 'weekly' ? ' selected' : '') + '>Weekly rate</option></select></label>' +
@@ -226,11 +274,14 @@ function invDetails(s) {
     ta('payment', 'Payment instructions / notes on invoice', 4, 'How you’d like to be paid (e.g. direct deposit, Zelle, check)') +
     '<p class="muted tiny" style="margin-top:-4px">The example rates are the U.S. federal minimum wage ($7.25/hour, or $290 for a 40-hour week). Enter your own agreed rate.</p>' +
     '<button class="btn" id="isave">Save my details</button></div>';
+  if ($('#iback')) $('#iback').onclick = function () { INV.sub = 'invoice'; viewInvoices(); window.scrollTo(0, 0); };
   $('#isave').onclick = function () {
     var v = formVals($('#iv')), b = this; busy(b, true);
     var nextNumber = v.nextNumber; delete v.nextNumber;
     call('saveInvoiceDetails', { details: v, nextNumber: nextNumber }).then(function (r) {
-      INV.setup = r; INV.number = r.nextInvoice; INV.draft = null; busy(b, false); toast('Details saved');
+      INV.setup = r; INV.draft = null; busy(b, false);
+      if (INV.editing) { toast('Details saved · go back to the invoice and press Save Updated PDF'); }
+      else { INV.number = r.nextInvoice; toast('Details saved'); }
     }).catch(function (e) { busy(b, false); fail(e); });
   };
 }

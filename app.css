@@ -237,3 +237,7 @@ body.kiosk .nav{display:none}
 input.in[type=date],input.in[type=datetime-local]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;width:100%;box-sizing:border-box;text-align:left;min-height:46px}
 input.in[type=date]::-webkit-date-and-time-value{text-align:left}
 @media(max-width:900px){.invdates{grid-template-columns:repeat(2,minmax(0,1fr))}.invdates .inum{grid-column:1/-1}}
+
+.trashcard{margin-top:16px}
+.trashhead{text-align:center;margin-bottom:12px}
+.trashhead .b{font-size:16px;margin-bottom:4px}

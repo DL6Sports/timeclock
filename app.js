@@ -2,7 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '11'; // must match <meta name="build"> in index.html; bump both on every release
+var BUILD = '12'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -15,8 +15,15 @@ function load(k) { try { return sessionStorage.getItem(k) || localStorage.getIte
 function forget(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (e) {} }
 
 // ─────────── API ───────────
-function call(action, data) {
+var READ_ONLY = { config: 1, me: 1, myHistory: 1, myRequests: 1, team: 1, listStaff: 1, staffDetail: 1, listRequests: 1, timeChanges: 1, getPositions: 1,
+  invoiceSetup: 1, invoiceDraft: 1, myInvoices: 1, myTrash: 1, getInvoices: 1, invoiceOwners: 1, staffInvoices: 1, linksInfo: 1, adminInfo: 1, statusLog: 1 };
+function call(action, data, tries) {
+  tries = tries || 0;
   return new Promise(function (res, rej) {
+    var retry = function () {
+      if (READ_ONLY[action] && tries < 2) { setTimeout(function () { call(action, data, tries + 1).then(res, rej); }, 1200 * (tries + 1)); return true; }
+      return false;
+    };
     fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, token: S.token, data: data || {} }) })
       .then(function (resp) { return resp.json(); })
       .then(function (r) {
@@ -25,7 +32,7 @@ function call(action, data) {
         if (e === 'SESSION_EXPIRED') { signOut(true); return rej(new Error('Your session expired. Please sign in again.')); }
         rej(new Error(e));
       })
-      .catch(function () { rej(new Error('Network error — check your connection and try again.')); });
+      .catch(function () { if (!retry()) rej(new Error('Network error — check your connection and try again.')); });
   });
 }
 
