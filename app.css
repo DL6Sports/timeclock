@@ -229,3 +229,11 @@ body.kiosk .nav{display:none}
 .prespill:active{transform:translate(-50%,-50%) scale(.97)}
 @media(max-width:760px){.prespill:active{transform:scale(.97)}}
 .prespill:focus-visible{outline:3px solid #fff;outline-offset:2px}
+
+/* Date boxes: keep them inside their column (iPad / iPhone Safari gives date inputs a wide built-in size) */
+.grid2>*,.grid3>*{min-width:0}
+.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:640px){.grid3{grid-template-columns:minmax(0,1fr)}}
+input.in[type=date],input.in[type=datetime-local]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;width:100%;box-sizing:border-box;text-align:left;min-height:46px}
+input.in[type=date]::-webkit-date-and-time-value{text-align:left}
+@media(max-width:900px){.invdates{grid-template-columns:repeat(2,minmax(0,1fr))}.invdates .inum{grid-column:1/-1}}
