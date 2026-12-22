@@ -221,6 +221,11 @@ body.kiosk .nav{display:none}
 
 /* President Admin badge in the header */
 .top{position:sticky}
-.prespill{position:absolute;left:50%;top:calc(50% + env(safe-area-inset-top) / 2);transform:translate(-50%,-50%);background:#EC1E25;color:#fff;font-weight:800;font-size:16px;letter-spacing:.16em;text-transform:uppercase;padding:8px 22px;border-radius:999px;border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 4px rgba(236,30,37,.25),0 6px 22px rgba(236,30,37,.55);white-space:nowrap}
-@media(max-width:760px){.prespill{position:static;transform:none;font-size:11px;letter-spacing:.1em;padding:5px 11px;border-width:1.5px;box-shadow:0 0 12px rgba(236,30,37,.6)}}
+.prespill{position:absolute;left:50%;top:calc(50% + env(safe-area-inset-top) / 2);transform:translate(-50%,-50%);background:#EC1E25;color:#fff;font-weight:800;font-size:16px;letter-spacing:.16em;text-transform:uppercase;padding:8px 22px;border-radius:10px;cursor:pointer;font-family:inherit;line-height:1.2;border:2px solid rgba(255,255,255,.85);box-shadow:0 0 0 4px rgba(236,30,37,.25),0 6px 22px rgba(236,30,37,.55);white-space:nowrap}
+@media(max-width:760px){.prespill{position:static;transform:none;font-size:11px;letter-spacing:.1em;padding:5px 11px;border-radius:8px;border-width:1.5px;box-shadow:0 0 12px rgba(236,30,37,.6)}}
 @media(max-width:480px){.pres-top .ttl,.pres-top .sub,.pres-top .who{display:none}.pres-top .prespill{font-size:12px;padding:6px 14px}}
+
+.prespill:hover{background:#d9161d}
+.prespill:active{transform:translate(-50%,-50%) scale(.97)}
+@media(max-width:760px){.prespill:active{transform:scale(.97)}}
+.prespill:focus-visible{outline:3px solid #fff;outline-offset:2px}
