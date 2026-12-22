@@ -192,3 +192,29 @@ body.kiosk .nav{display:none}
 /* Home-screen app: keep clear of the notch and status bar */
 .top{padding-top:calc(12px + env(safe-area-inset-top))}
 .login{padding-top:calc(20px + env(safe-area-inset-top))}
+
+/* President-only menu items */
+.sidelbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#b3121a;padding:12px 12px 4px;margin-top:8px;border-top:1px solid var(--line)}
+.side button.po{color:#b3121a}
+.side button.po.on{background:#EC1E25;color:#fff;box-shadow:0 4px 14px rgba(236,30,37,.35)}
+@media(max-width:820px){.sidelbl{border-top:0;margin:0;padding:10px 6px 0;white-space:nowrap}}
+/* Invoices */
+.invwrap{max-width:900px;margin:0 auto}
+.subtabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
+.subtabs button{border:0;background:transparent;padding:12px 14px;font-weight:700;font-size:15px;color:var(--muted);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+.subtabs button.on{color:var(--ink);border-bottom-color:#EC1E25}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
+@media(max-width:640px){.grid3{grid-template-columns:1fr}}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+.invprev{background:#fff;border:1px solid var(--line);border-radius:14px;padding:34px 40px;box-shadow:0 6px 24px rgba(17,24,39,.06)}
+@media(max-width:640px){.invprev{padding:20px 16px}}
+.inv{color:#111827;font-size:14px;line-height:1.5}
+.inv .invttl{font-size:30px;font-weight:900;letter-spacing:.08em;color:#2C3C8C;border-bottom:4px solid #EC1E25;display:inline-block;margin-bottom:10px;line-height:1.1}
+.inv .invhead{display:flex;justify-content:space-between;gap:20px}
+.inv .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:8px}
+.inv .invt th{font-size:11px}
+.inv .invt tfoot td{border-bottom:0;padding-top:10px}
+.inv .invt tr.due td{border-top:2px solid #111827;font-size:17px;font-weight:800;padding-top:12px}
+.inv .invt tr.due td:last-child{color:#2C3C8C}
+.t th.right{text-align:right}
+.t td.mono{white-space:nowrap}

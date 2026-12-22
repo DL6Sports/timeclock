@@ -2,6 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
+var BUILD = '8'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -176,10 +177,11 @@ function roleLabel(p) { return p.role === 'admin' ? 'President Admin' : p.role =
 function renderApp() {
   var me = S.me, p = me.profile;
   var tabs = KIOSK ? [] : [['clock', 'Clock'], ['hours', 'My Hours'], ['history', 'History']];
+  if (!KIOSK && me.invoiceTool) tabs.push(['invoices', 'Invoices']);
   if (!KIOSK && isMgr()) tabs.push(['manage', isAdm() ? 'Admin' : 'Manage']);
   $('#app').innerHTML =
     '<div class="top"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' +
-    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
+    '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? '👑 ' : '') + esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '') + '</span></div>' +
     '<button class="iconbtn" id="lo">Sign out</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
     '<div class="wrap" id="view"></div>';
@@ -190,6 +192,7 @@ function renderApp() {
   else if (S.tab === 'hours') viewHours();
   else if (S.tab === 'history') viewHistory();
   else if (S.tab === 'manage') viewManage();
+  else if (S.tab === 'invoices') viewInvoices();
   if (KIOSK) armIdle();
 }
 
@@ -466,9 +469,26 @@ function historyBlock(res, editable) {
 function viewHistory() {
   var v = $('#view');
   v.innerHTML = '<div class="narrow">' + rangePicker('hr', '30') + '<div id="hl"><div class="loading"><span class="spin"></span></div></div><div id="myreq"></div></div>';
+  var mine = S.me.canEditOwnTime === true, last = null;
   var go = function (f, t) {
+    last = [f, t];
     $('#hl').innerHTML = '<div class="loading"><span class="spin"></span></div>';
-    call('myHistory', { from: f, to: t }).then(function (r) { var el = $('#hl'); if (el) el.innerHTML = historyBlock(r, false); }).catch(fail);
+    call('myHistory', { from: f, to: t }).then(function (r) {
+      var el = $('#hl'); if (!el) return;
+      el.innerHTML = (mine ? '<div class="hint"><span>✏️</span><span>You can fix your own punches: tap ✎ on a punch, or add one. ' + (S.me.role === 'admin' ? '' : 'Your manager sees every change you make.') + ' <button class="btn sm" id="myadd" style="margin-left:6px">+ Add a punch</button></span></div>' : '') + historyBlock(r, mine);
+      if (!mine) return;
+      var again = function () { go(last[0], last[1]); };
+      $('#myadd').onclick = function () { punchEditor(S.me.profile.id, null, again); };
+      $$('[data-edit]', el).forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); punchEditor(S.me.profile.id, { id: b.dataset.edit, ts: b.dataset.ts, type: b.dataset.type }, again); }; });
+      $$('[data-del]', el).forEach(function (b) {
+        b.onclick = function (e) {
+          e.stopPropagation();
+          askReason('Remove this punch?', '<p class="muted small" style="margin-top:0">It will be removed from your hours but kept in the change log.</p>', function (v) {
+            call('deletePunch', { punchId: b.dataset.del, reason: v.reason }).then(function () { closeModal(); toast('Punch removed'); again(); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
+          });
+        };
+      });
+    }).catch(fail);
   };
   bindRange('hr', go);
   var r = rangeFor('30'); go(r[0], r[1]);
@@ -485,4 +505,17 @@ function viewHistory() {
 
 
 // Admins, and managers allowed to edit their own time, fix their own punches, so they don't need "Request a fix".
-function selfFix(me) { return me.role === 'admin' || (me.role === 'manager' && me.canEditOwnTime === true); }
+function selfFix(me) { return me.role === 'admin' || me.canEditOwnTime === true; }
+
+// ─────────── Always run the newest version (home-screen apps can hold on to old files) ───────────
+function checkBuild() {
+  fetch('./?build=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (html) {
+    var m = html.match(/<meta name="build" content="([^"]+)"/);
+    if (!m || m[1] === BUILD) return;
+    var k = 'reloadedFor' + m[1];
+    try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (e) {}
+    location.reload();
+  }).catch(function () {});
+}
+checkBuild();
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkBuild(); });

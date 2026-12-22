@@ -3,7 +3,8 @@ function viewManage() {
   var items = [['live', 'Live & Team'], ['staff', 'Staff'], ['requests', 'Fix Requests'], ['export', 'Export / Payroll']];
   if (isAdm()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['links', 'Links']]);
   if (isAdmin()) items = items.concat([['audit', 'Audit Log'], ['data', 'Data'], ['settings', 'Settings']]);
-  $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return '<button data-m="' + i[0] + '" class="' + (S.mtab === i[0] ? 'on' : '') + '">' + i[1] + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : '') + '</button>'; }).join('') +
+  var PO = { audit: 1, data: 1, settings: 1 };
+  $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return (i[0] === 'audit' ? '<div class="sidelbl">👑 President only</div>' : '') + '<button data-m="' + i[0] + '" class="' + (PO[i[0]] ? 'po ' : '') + (S.mtab === i[0] ? 'on' : '') + '">' + i[1] + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : '') + '</button>'; }).join('') +
     '</div><div id="mv"></div></div>';
   $$('.side button').forEach(function (b) { b.onclick = function () { S.mtab = b.dataset.m; S.detail = null; viewManage(); }; });
   call('listRequests', {}).then(function (r) { var c = $('#rqc'); if (c && r.length) { c.textContent = r.length; c.classList.remove('hidden'); } }).catch(function () {});
@@ -76,6 +77,7 @@ function mStaffDetail(id) {
       acts.push('<button class="btn ghost sm" id="slog">Status history</button>');
     }
     acts.push('<button class="btn ghost sm" id="expme">Export their hours</button>');
+    if (isAdmin() && p.workerType === 'Contractor (1099)') acts.push('<button class="btn ghost sm" id="invme">Stored invoices</button>');
     var wmax = Math.max(8, Math.max.apply(null, d.weeks.map(function (w) { return w.total; })));
     var wks = d.weeks.slice().reverse();
     mv('<button class="btn ghost" id="back" style="padding-left:0">← Back</button>' +
@@ -99,7 +101,14 @@ function mStaffDetail(id) {
       '<div class="kpi"><div class="v">' + s.edited30 + '</div><div class="l">Edited shifts (30d)</div></div></div>' +
       '<div class="card"><h3>Last 8 weeks</h3><div class="bars" style="grid-template-columns:repeat(8,1fr)">' + wks.map(function (w) { return '<div class="bar' + (w.overtime > 0 ? '" style="background:var(--red);height:' : '" style="height:') + Math.max(2, w.total / wmax * 100) + '%" title="' + hrs(w.total) + 'h"></div>'; }).join('') + '</div>' +
       '<div class="barlbl" style="grid-template-columns:repeat(8,1fr)">' + wks.map(function (w) { return '<div><b>' + hrs(w.total) + '</b>' + fmtDate(w.weekStart, { weekday: undefined }) + '</div>'; }).join('') + '</div></div>' +
-      '<div class="card"><h3>Shifts</h3>' + rangePicker('dr', S.drangeKey || '30') + '<div id="dsh">' + historyBlock({ shifts: d.shifts, weeks: d.weeks }, d.canEdit) + '</div></div>');
+      '<div class="card"><h3>Shifts</h3>' + rangePicker('dr', S.drangeKey || '30') + '<div id="dsh">' + historyBlock({ shifts: d.shifts, weeks: d.weeks }, d.canEdit) + '</div></div>' +
+      '<div class="card"><h3>Time changes</h3><p class="muted small" style="margin-top:0">Every punch someone added, changed or removed for ' + esc(p.firstName) + ', newest first.' + (p.canEditOwnTime && p.role !== 'admin' ? ' <b>' + esc(p.firstName) + ' can edit their own time</b>, so their own changes show here too.' : '') + '</p><div id="tchg"><div class="loading"><span class="spin"></span></div></div></div>');
+    call('timeChanges', { staffId: id }).then(function (rows) {
+      var el = $('#tchg'); if (!el) return;
+      el.innerHTML = rows.length ? rows.map(function (r) {
+        return '<div class="prow"><div class="grow"><div class="b">' + esc(r.action) + ' · ' + esc(r.details) + (r.bySelf ? ' <span class="badge bg-a">Self-edit</span>' : '') + '</div><div class="muted tiny">' + esc(r.ts) + ' by ' + esc(r.actorName) + (r.reason ? ' — “' + esc(r.reason) + '”' : '') + '</div></div></div>';
+      }).join('') : '<div class="empty">No punch changes yet.</div>';
+    }).catch(function () {});
     $('#back').onclick = function () { S.detail = null; S.drange = null; S.drangeKey = null; viewManage(); };
     bindRange('dr', function (f, t) { S.drange = [f, t]; S.drangeKey = $('#dr').value; mStaffDetail(id); });
     $$('[data-act]').forEach(function (b) {
@@ -121,6 +130,7 @@ function mStaffDetail(id) {
       };
     });
     if ($('#edp')) $('#edp').onclick = function () { staffForm(p); };
+    if ($('#invme')) $('#invme').onclick = function () { S.invFor = id; S.detail = null; S.mtab = 'data'; viewManage(); };
     if ($('#expme')) $('#expme').onclick = function () { S.exportFor = id; S.detail = null; S.mtab = 'export'; viewManage(); };
     if ($('#rst')) $('#rst').onclick = function () { resetLogin(p); };
     if ($('#deact')) $('#deact').onclick = function () { deactivate(p); };
@@ -133,7 +143,7 @@ function mStaffDetail(id) {
   }).catch(fail);
 }
 
-function punchEditor(staffId, p) {
+function punchEditor(staffId, p, onDone) {
   var types = Object.keys(TYPE).map(function (k) { return '<option value="' + k + '"' + (p && p.type === k ? ' selected' : '') + '>' + TYPE[k] + '</option>'; }).join('');
   askReason(p ? 'Edit punch' : 'Add a punch',
     '<label class="f"><span>Type</span><select class="in" name="type">' + types + '</select></label>' +
@@ -141,7 +151,7 @@ function punchEditor(staffId, p) {
     '<label class="f"><span>Note (optional)</span><input class="in" name="note"></label>',
     function (v) {
       var req = p ? call('editPunch', { punchId: p.id, time: v.time, type: v.type, note: v.note || undefined, reason: v.reason }) : call('addPunch', { staffId: staffId, time: v.time, type: v.type, note: v.note, reason: v.reason });
-      req.then(function () { closeModal(); toast('Saved'); mStaffDetail(staffId); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
+      req.then(function () { closeModal(); toast('Saved'); (onDone || function () { mStaffDetail(staffId); })(); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
     });
 }
 
@@ -195,7 +205,8 @@ function staffForm(p) {
       '<label class="f"><span>Worker type</span><select class="in" name="workerType" id="sfwt">' + opt(meta.workerTypes, p.workerType) + '</select><div class="wthelp" id="sfwth" style="margin:6px 0 0">' + esc(wtHelp(p.workerType)) + '</div></label>' +
       '<label class="f"><span>Start date</span><input class="in" type="date" name="startDate" value="' + esc(p.startDate || todayYmd()) + '"></label></div>' +
       '<label class="chk"><input type="checkbox" name="canClock"' + (p.canClock ? ' checked' : '') + '><span>Clocks in and out<br><span class="muted tiny">Turn off for managers who only oversee time.</span></span></label>' +
-      (isAdmin() ? '<label class="chk"><input type="checkbox" name="canEditOwnTime"' + (p.canEditOwnTime ? ' checked' : '') + '><span>Can edit their own time<br><span class="muted tiny">For Managers and Admins. The President Admin always can.</span></span></label>' : '') +
+      (isAdm() && !isPres ? '<label class="chk" id="sfcet"><input type="checkbox" name="canEditOwnTime"' + (p.canEditOwnTime ? ' checked' : '') + '><span>Can edit their own time<br><span class="muted tiny">They can add, change or remove their own punches without manager approval. Their manager still sees every change under Time changes. Off unless you turn it on.</span></span></label>' : '') +
+      (isAdm() ? '<label class="chk" id="sfinv"><input type="checkbox" name="invoiceTool"' + ((p.workerType === 'Contractor (1099)' ? p.invoiceTool : true) ? ' checked' : '') + '><span>Invoice tool<br><span class="muted tiny">Adds an Invoices tab so this contractor can make and download PDF invoices from their hours. On by default for 1099 contractors.</span></span></label>' : '') +
       '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(p.notes || '') + '</textarea></label>' +
       '<p class="muted tiny">Changing someone to <b>Manager</b> keeps all their hours and history. Then set <b>Reports to</b> on the people they’ll oversee. Changing a manager back to Staff moves their people up to that manager’s own manager.' + (isAdmin() ? ' Edit the department and position lists in <b>Departments & Positions</b>.' : '') + '</p>' +
       (isNew ? '<p class="muted tiny">A PIN and password are created automatically and shown once after you save.</p>' : ''),
@@ -213,12 +224,20 @@ function staffForm(p) {
   };
   var bindForm = function () {
     var dep = $('#sfdep'), pos = $('#sfpos'), wt = $('#sfwt'), role = $('#sfrole');
+    // 1099 options: invoice tool for any contractor; self-edit for contractor staff (the President can also give it to managers)
+    var opts = function () {
+      var c = wt && wt.value === 'Contractor (1099)', r = role ? role.value : (p && p.role);
+      if ($('#sfinv')) $('#sfinv').style.display = c ? '' : 'none';
+      if ($('#sfcet')) $('#sfcet').style.display = (isAdmin() && r === 'manager') || (c && r === 'staff') ? '' : 'none';
+    };
+    opts();
     if (role) role.onchange = function () {
       var rep = $('#sfrep'); if (rep) rep.innerHTML = repOptions(STAFF_META, role.value, rep.value, p && p.id);
       if ($('#sfadm')) $('#sfadm').style.display = role.value === 'manager' ? '' : 'none';
+      opts();
     };
     if (dep) dep.onchange = function () { pos.innerHTML = posOptions(dep.value, ''); };
-    if (wt) wt.onchange = function () { $('#sfwth').textContent = wtHelp(wt.value); };
+    if (wt) wt.onchange = function () { $('#sfwth').textContent = wtHelp(wt.value); opts(); };
   };
   Promise.all([STAFF_META || call('listStaff'), POS || call('getPositions')]).then(function (r) { STAFF_META = r[0]; POS = r[1]; go(STAFF_META); bindForm(); }).catch(fail);
 }
@@ -472,7 +491,9 @@ function mData() {
     mv('<div class="card narrow" style="margin:0"><h3>Data</h3>' +
       '<div class="kpis" style="margin-bottom:14px"><div class="kpi"><div class="v">' + d.counts.staff + '</div><div class="l">Active profiles</div></div><div class="kpi"><div class="v">' + d.counts.punches + '</div><div class="l">Punches recorded</div></div><div class="kpi"><div class="v">' + d.counts.locations + '</div><div class="l">Locations</div></div></div>' +
       '<label class="f"><span>Main data sheet (every punch, profile and change)</span><a class="btn sec block" style="text-decoration:none;display:block;text-align:center" target="_blank" href="' + esc(d.sheetUrl) + '">Open the Google Sheet ↗</a></label>' +
-      '<p class="muted tiny">The app and kiosk links are under <b>Links</b>.</p></div>');
+      '<p class="muted tiny">The app and kiosk links are under <b>Links</b>.</p></div>' +
+      '<div class="card narrow" style="margin:16px 0 0"><h3>Contractor invoices</h3><p class="muted small" style="margin-top:0">Invoices 1099 contractors made in the app. Only you can see these. Pick a contractor to download their invoices; for someone who no longer works with DL6 you can delete them to free up storage.</p><div id="invadm"></div></div>');
+    presInvoices($('#invadm'));
     $$('[data-cp]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.cp); b.textContent = 'Copied ✓'; }; });
   }).catch(fail);
 }
