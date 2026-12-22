@@ -2,7 +2,10 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '12'; // must match <meta name="build"> in index.html; bump both on every release
+var BUILD = '13';
+// Version shown to people (login page + header). Change it with every release:
+//   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
+var APP_VERSION = 'BETA 1.0'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -153,7 +156,7 @@ function renderLogin(msg) {
     (KIOSK ? '' : '<label class="chk"><input type="checkbox" name="remember"><span>Keep me signed in on this device<br><span class="muted tiny">Only on your own phone — not on shared devices.</span></span></label>') +
     '<button class="btn gold block" id="lbtn" type="submit">Sign in</button></form>' +
     '<p class="muted tiny" style="margin:14px 0 0;text-align:center">Forgot your PIN or password? Ask your manager to reset it.</p>' +
-    '</div></div></div>';
+    '</div></div><div class="lver">Ver. ' + esc(APP_VERSION) + '</div></div>';
   $('#lf').onsubmit = function (e) {
     e.preventDefault();
     var v = formVals($('#lf')); var btn = $('#lbtn'); busy(btn, true);
@@ -187,7 +190,7 @@ function renderApp() {
   if (!KIOSK && me.invoiceTool) tabs.push(['invoices', 'Invoices']);
   if (!KIOSK && isMgr()) tabs.push(['manage', isAdm() ? 'Admin' : 'Manage']);
   $('#app').innerHTML =
-    '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' + (me.role === 'admin' ? '<button class="prespill" id="presbtn" title="Open Settings">President Admin</button>' : '') +
+    '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock <span class="hver">Ver. ' + esc(APP_VERSION) + '</span></div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' + (me.role === 'admin' ? '<button class="prespill" id="presbtn" title="Open Settings">President Admin</button>' : '') +
     '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? esc(p.position || '') : esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '')) + '</span></div>' +
     '<button class="iconbtn" id="lo">Sign out</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +

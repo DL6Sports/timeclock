@@ -1,7 +1,7 @@
 // ─────────── Manage ───────────
 function viewManage() {
   var items = [['live', 'Live & Team'], ['staff', 'Staff'], ['requests', 'Fix Requests'], ['export', 'Export / Payroll']];
-  if (isAdm()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['links', 'Links']]);
+  if (isAdm()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['links', 'Links'], ['help', 'Help']]);
   if (isAdmin()) items = items.concat([['audit', 'Audit Log'], ['data', 'Data'], ['settings', 'Settings']]);
   var PO = { audit: 1, data: 1, settings: 1 };
   $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return (i[0] === 'audit' ? '<div class="sidelbl">President only section</div>' : '') + '<button data-m="' + i[0] + '" class="' + (PO[i[0]] ? 'po ' : '') + (S.mtab === i[0] ? 'on' : '') + '">' + i[1] + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : '') + '</button>'; }).join('') +
@@ -9,7 +9,7 @@ function viewManage() {
   $$('.side button').forEach(function (b) { b.onclick = function () { S.mtab = b.dataset.m; S.detail = null; viewManage(); }; });
   call('listRequests', {}).then(function (r) { var c = $('#rqc'); if (c && r.length) { c.textContent = r.length; c.classList.remove('hidden'); } }).catch(function () {});
   if (S.detail) return mStaffDetail(S.detail);
-  ({ live: mLive, staff: mStaff, requests: mRequests, export: mExport, locations: mLocations, positions: mPositions, links: mLinks, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
+  ({ live: mLive, staff: mStaff, requests: mRequests, export: mExport, locations: mLocations, positions: mPositions, links: mLinks, help: mHelp, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
 }
 var PROFILE_HINT = '<div class="hint"><span>👆</span><span><b>Tap a name to open their profile.</b> From there you can clock them in or out, add or fix punches, edit their profile, reset their login or deactivate them.</span></div>';
 var POS = null;
@@ -449,7 +449,8 @@ function locForm(l) {
 }
 
 // ─────────── Admin: settings / audit / data ───────────
-var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)', maxAdmins: 'Most Admins allowed' };
+var SET_LBL = { orgName: 'Organization name', timezone: 'Time zone', overtimeHours: 'Overtime threshold (hours/week)', lunchPaid: 'Lunch is paid', breakPaid: 'Breaks are paid', longShiftHours: 'Long-shift alert (hours)', defaultRadiusM: 'Default location radius (m)', sessionHours: 'Sign-in length (hours)', rememberDays: '"Keep me signed in" length (days)', targetHours: 'Weekly hour target (Salary & 1099)', maxAdmins: 'Most Admins allowed', helpEmail: 'Help requests go to (email)',
+  sopPresident: 'Manual link: President Admin', sopAdmin: 'Manual link: Admins', sopManager: 'Manual link: Managers', sopStaff: 'Manual link: Staff' };
 function mSettings() {
   mv('<div class="loading"><span class="spin"></span></div>');
   call('getSettings').then(function (rows) {
@@ -480,6 +481,71 @@ function mLinks() {
       '<label class="f"><span>App link — share with staff (they can save it to their phone’s home screen)</span><div class="row"><input class="in grow" readonly value="' + esc(d.appUrl) + '"><button class="btn sec sm" data-cp="' + esc(d.appUrl) + '">Copy</button></div></label>' +
       '<label class="f"><span>Kiosk link — for shared iPads / computers at a site (signs out after each punch)</span><div class="row"><input class="in grow" readonly value="' + esc(d.kioskUrl) + '"><button class="btn sec sm" data-cp="' + esc(d.kioskUrl) + '">Copy</button></div></label></div>');
     $$('[data-cp]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.cp); b.textContent = 'Copied ✓'; }; });
+  }).catch(fail);
+}
+
+// ─────────── Help (Admins + President Admin) ───────────
+function deviceName() {
+  var u = navigator.userAgent, d = /iPad|Macintosh/.test(u) && 'ontouchend' in document ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows computer' : /Mac/.test(u) ? 'Mac' : 'Other';
+  var b = /CriOS|Chrome/.test(u) && !/Edg/.test(u) ? 'Chrome' : /Edg/.test(u) ? 'Edge' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /Safari/.test(u) ? 'Safari' : 'browser';
+  var app = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? ' · home-screen app' : '';
+  return d + ' · ' + b + app;
+}
+
+function mHelp() {
+  mv('<div class="loading"><span class="spin"></span></div>');
+  call('helpInfo').then(function (h) {
+    var p = S.me.profile;
+    var sel = function (name, opts) { return '<select class="in" name="' + name + '">' + opts.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>'; };
+    mv('<div class="card narrow" style="margin:0"><h3>Ask for help or send a suggestion</h3>' +
+      '<p class="muted small" style="margin-top:0">Use this for problems you run into, issues a manager or staff member reports to you, or ideas for changes. When you’re done, open it in your email app, or copy it and send it from anywhere. It goes to <b>' + esc(h.email) + '</b>.</p>' +
+      '<form id="hf"><div class="grid2">' +
+      '<label class="f"><span>What is this about?</span>' + sel('type', ['Something isn’t working', 'Issue reported by a manager or staff member', 'Suggestion or change request', 'Question']) + '</label>' +
+      '<label class="f"><span>How urgent?</span>' + sel('urgency', ['Normal – this week', 'Low – whenever there’s time', 'High – affecting work today', 'Urgent – people can’t clock in']) + '</label>' +
+      '<label class="f"><span>Where in the app?</span>' + sel('area', ['Clock in / out', 'My Hours / History', 'Fix requests', 'Staff profiles & logins', 'Live & Team', 'Export / Payroll', 'Invoices (1099)', 'Locations / GPS', 'Departments & Positions', 'Settings', 'Other / not sure']) + '</label>' +
+      '<label class="f"><span>Who reported it or is affected? (optional)</span><input class="in" name="who" placeholder="e.g. Coach Mike, all front desk staff"></label></div>' +
+      '<label class="f"><span>Short title *</span><input class="in" name="title" placeholder="e.g. Clock-in button spins on the front desk iPad"></label>' +
+      '<label class="f"><span>What happened? *</span><textarea class="in" name="details" rows="4" placeholder="What you saw, and what you expected to happen instead"></textarea></label>' +
+      '<label class="f"><span>Steps to see it again (optional)</span><textarea class="in" name="steps" rows="3" placeholder="1. Open… 2. Tap… 3. …"></textarea></label>' +
+      '<div class="grid2"><label class="f"><span>Device</span><input class="in" name="device" value="' + esc(deviceName()) + '"></label>' +
+      '<label class="f"><span>Best way to reach you</span><input class="in" name="contact" value="' + esc([p.email, p.phone].filter(Boolean).join(' · ')) + '"></label></div>' +
+      '<p class="muted tiny">Screenshots help a lot: attach them in the email after it opens.</p>' +
+      '<div class="row" style="gap:8px"><button class="btn gold" type="button" id="hmail">Open in my email app</button><button class="btn sec" type="button" id="hcopy">Copy request</button></div></form></div>' +
+      '<div class="card narrow" style="margin:16px 0 0"><h3>User manuals</h3><p class="muted small" style="margin-top:0">Step-by-step guides with screenshots for each type of user. Open them, or copy a link to share with any manager or staff member.</p>' +
+      h.manuals.filter(function (m) { return isAdmin() || m.key !== 'sopPresident'; }).map(function (m) {
+        return '<div class="prow"><div class="grow"><div class="b">' + esc(m.title) + '</div><div class="muted tiny">For ' + esc(m.who) + '</div></div>' +
+          (m.url ? '<a class="btn sec sm" style="text-decoration:none" target="_blank" rel="noopener" href="' + esc(m.url) + '">Open ↗</a><button class="btn ghost sm" data-cp="' + esc(m.url) + '">Copy link</button>'
+            : '<span class="badge bg-x">Coming soon</span>') + '</div>';
+      }).join('') +
+      (isAdmin() ? '<p class="muted tiny" style="margin-bottom:0">When a manual is ready in Notion, paste its link in <b>Settings</b> (“Manual link: …”) and it shows up here for every Admin.</p>' : '') + '</div>');
+    $$('[data-cp]').forEach(function (b) { b.onclick = function () { copyText(b.dataset.cp); b.textContent = 'Copied ✓'; }; });
+    var build = function () {
+      var v = formVals($('#hf'));
+      if (!v.title.trim() || !v.details.trim()) { toast('Please add a short title and what happened', true); return null; }
+      var subject = '[DL6 Time Clock] ' + v.type + ': ' + v.title.trim();
+      var body = [
+        'DL6 Time Clock — help request', '',
+        'Type: ' + v.type, 'Urgency: ' + v.urgency, 'Where in the app: ' + v.area,
+        v.who.trim() ? 'Reported by / affects: ' + v.who.trim() : '', '',
+        'What happened:', v.details.trim(), '',
+        v.steps.trim() ? 'Steps to see it again:\n' + v.steps.trim() + '\n' : '',
+        '— Sent by: ' + p.name + ' (' + roleLabel(S.me) + (p.position ? ', ' + p.position : '') + ')',
+        'Reach me at: ' + (v.contact.trim() || '—'),
+        'Device: ' + v.device, 'App version: Ver. ' + APP_VERSION + ' (build ' + BUILD + ')',
+        'Sent: ' + new Date().toLocaleString('en-US', { timeZone: S.cfg.timezone })
+      ].filter(function (l, i, a) { return l !== '' || a[i - 1] !== ''; }).join('\n');
+      return { subject: subject, body: body };
+    };
+    $('#hmail').onclick = function () {
+      var r = build(); if (!r) return;
+      location.href = 'mailto:' + encodeURIComponent(h.email) + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.body);
+      toast('Opening your email app… If nothing opens, use Copy request instead.');
+    };
+    $('#hcopy').onclick = function () {
+      var r = build(); if (!r) return;
+      copyText('To: ' + h.email + '\nSubject: ' + r.subject + '\n\n' + r.body);
+      this.textContent = 'Copied ✓'; toast('Copied. Paste it into any email or message to ' + h.email);
+    };
   }).catch(fail);
 }
 
