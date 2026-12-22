@@ -2,7 +2,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '14';
+var BUILD = '15';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
 var APP_VERSION = 'BETA 1.0'; // must match <meta name="build"> in index.html; bump both on every release
@@ -190,11 +190,12 @@ function renderApp() {
   if (!KIOSK && me.invoiceTool) tabs.push(['invoices', 'Invoices']);
   if (!KIOSK && isMgr()) tabs.push(['manage', isAdm() ? 'Admin' : 'Manage']);
   $('#app').innerHTML =
-    '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock <span class="hver">Ver. ' + esc(APP_VERSION) + '</span></div><div class="sub">' + esc(S.cfg.orgName) + '</div></div><div class="sp"></div>' + (me.role === 'admin' ? '<button class="prespill" id="presbtn" title="Open Settings">President Admin</button>' : '') +
+    '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub"><span class="orgn">' + esc(S.cfg.orgName) + '</span><span class="hver">Ver. ' + esc(APP_VERSION) + '</span></div></div><div class="sp"></div>' + (me.role === 'admin' ? '<button class="prespill" id="presbtn" title="Open Settings">President Admin</button>' : '') +
     '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? esc(p.position || '') : esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '')) + '</span></div>' +
     '<button class="iconbtn" id="lo">Sign out</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
     '<div class="wrap" id="view"></div>';
+  fitNav();
   $('#lo').onclick = function () { signOut(false); };
   if ($('#presbtn')) $('#presbtn').onclick = function () { S.tab = 'manage'; S.mtab = 'settings'; S.detail = null; renderApp(); window.scrollTo(0, 0); };
   $$('.nav button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; renderApp(); }; });
@@ -530,3 +531,7 @@ function checkBuild() {
 }
 checkBuild();
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkBuild(); });
+
+// Keep the tab bar right under the header, whatever the header's height on this screen.
+function fitNav() { var t = $('.top'); if (t) document.documentElement.style.setProperty('--toph', t.offsetHeight + 'px'); }
+window.addEventListener('resize', fitNav);

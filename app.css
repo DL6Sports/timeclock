@@ -29,11 +29,11 @@ a{color:var(--blue)}
 .top .sub{font-size:12px;opacity:.7}
 .top .sp{flex:1}
 .top .who{font-size:13px;text-align:right;opacity:.9}
-@media(max-width:480px){.top .who .tiny,.top .sub{display:none}.top .who{max-width:110px}}
+@media(max-width:480px){.top .who .tiny,.top .sub .orgn{display:none}.top .who{max-width:110px}}
 .iconbtn{background:transparent;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;font-size:13px}
 
 /* Nav */
-.nav{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--line);padding:6px 8px;position:sticky;top:58px;z-index:19;overflow-x:auto}
+.nav{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--line);padding:6px 8px;position:sticky;top:var(--toph,58px);z-index:19;overflow-x:auto}
 .nav button{flex:1;min-width:80px;border:0;background:transparent;padding:9px 8px;border-radius:10px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
 .nav button.on{background:var(--ink);color:#fff}
 
@@ -244,4 +244,7 @@ input.in[type=date]::-webkit-date-and-time-value{text-align:left}
 
 /* Version labels */
 .lver{position:fixed;right:14px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:3;color:rgba(255,255,255,.75);font-size:12px;font-weight:600;letter-spacing:.04em;text-shadow:0 1px 3px rgba(0,0,0,.5)}
-.hver{font-size:10.5px;font-weight:600;opacity:.65;letter-spacing:.03em;margin-left:4px;white-space:nowrap}
+.hver{font-size:10.5px;font-weight:600;opacity:.8;letter-spacing:.03em;margin-left:8px;white-space:nowrap}
+@media(max-width:480px){.hver{margin-left:0}}
+
+.top .ttl{white-space:nowrap}
