@@ -248,3 +248,54 @@ input.in[type=date]::-webkit-date-and-time-value{text-align:left}
 @media(max-width:480px){.hver{margin-left:0}}
 
 .top .ttl{white-space:nowrap}
+
+/* Header menu */
+.menubtn{position:relative;display:grid;place-items:center;width:44px;height:40px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:10px;cursor:pointer;flex:none}
+.menubtn:hover{background:rgba(255,255,255,.16)}
+.menubtn:focus-visible,.hmi:focus-visible,.seg button:focus-visible{outline:3px solid #6362A5;outline-offset:1px}
+.mdot{position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:#FFD873;border:2px solid #2C3C8C}
+#hmenu{position:fixed;inset:0;z-index:90}
+.hm{position:absolute;right:max(12px,env(safe-area-inset-right));width:min(320px,calc(100vw - 24px));max-height:calc(100vh - 90px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px rgba(20,28,64,.28);padding:8px}
+.hmhead{display:flex;gap:10px;align-items:center;padding:8px 10px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.hmi{display:flex;gap:12px;align-items:center;width:100%;min-height:46px;padding:10px;border:0;background:transparent;border-radius:9px;font-weight:600;text-align:left;cursor:pointer}
+.hmi:hover{background:var(--bg)}
+.hmi.out{color:var(--red);border-top:1px solid var(--line);border-radius:0 0 9px 9px;margin-top:6px}
+.hmjob{padding:8px 10px 6px}
+.hmlbl{display:flex;gap:12px;align-items:center;font-weight:600;margin-bottom:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:10px 8px;font-weight:650;font-size:14px;line-height:1.25;color:var(--muted);cursor:pointer;min-height:44px;overflow-wrap:anywhere}
+.seg button.on{background:var(--ink2);color:#fff}
+.seg small{display:block;font-size:11.5px;font-weight:600;opacity:.85}
+.kjob{max-width:380px;margin:0 auto 14px}
+.jobtag{display:inline-block;background:var(--blue-bg);color:var(--ink2);font-weight:700;font-size:13px;padding:4px 12px;border-radius:8px;margin-bottom:10px}
+.elsew{background:var(--amber-bg);color:#5e3300;border-radius:12px;padding:16px;margin:16px 0 4px}
+.ncnt{display:inline-block;background:var(--red);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:4px}
+/* Headshots and profile page */
+.av{overflow:hidden}
+.av img{width:100%;height:100%;object-fit:cover;display:block}
+.av.lg{width:56px;height:56px;font-size:18px}
+.av.xl{width:88px;height:88px;font-size:28px;margin:0 auto}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.btn.dangertxt{color:var(--red)}
+.pfhead{display:flex;gap:16px;align-items:center}
+.pfhead .av{margin:0}
+.pf{margin:0}
+.pfrow{display:flex;gap:16px;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eef0f6}
+.pfrow:last-child{border:0}
+.pfrow dt{color:var(--muted);font-size:14px;flex:none}
+.pfrow dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere;min-width:0}
+.seas{background:var(--amber-bg);border-color:#f0d49b}
+.seas .prow{border-color:#f0dcb4;flex-wrap:wrap}
+.paybox{background:var(--bg);border-radius:12px;padding:12px 14px 0;margin-bottom:14px}
+label.f .wthelp{font-weight:400}
+/* Manager screens: never wider than the phone */
+.mg{grid-template-columns:200px minmax(0,1fr)}
+@media(max-width:820px){.mg{grid-template-columns:minmax(0,1fr)}}
+.backbtn{padding:4px 8px 12px 0;font-size:16px;min-height:44px}
+/* Add a job, inside the profile form */
+.jobbox{border:2px solid var(--ink2);background:var(--blue-bg);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.jobbox b{font-size:15.5px}
+.jobbox .btn{flex:none;background:var(--ink2);min-height:44px}
+.jobbox .btn.sec{background:#fff}
+.jobbox #sfjobf{border-top:1px solid rgba(44,60,140,.25);margin-top:14px;padding-top:14px}
+.jobbox.full{border-width:1px}
