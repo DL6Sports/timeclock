@@ -2,10 +2,10 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '23';
+var BUILD = '24';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
-var APP_VERSION = 'BETA 1.3'; // must match <meta name="build"> in index.html; bump both on every release
+var APP_VERSION = 'BETA 1.3.1'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, job: '', me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -77,6 +77,8 @@ function clockDur(ms) { ms = Math.max(0, ms); var h = Math.floor(ms / 3600000), 
 function hrs(n) { return (Math.round((n || 0) * 100) / 100).toFixed(2); }
 var TYPE = { IN: 'Clock in', OUT: 'Clock out', BREAK_START: 'Break start', BREAK_END: 'Break end', LUNCH_START: 'Lunch start', LUNCH_END: 'Lunch end' };
 var STATE = { off: 'Clocked out', working: 'On the clock', break: 'On break', lunch: 'At lunch' };
+/** What the timer counts from: the shift while working, the break or lunch itself while on one. */
+function timerFrom(x) { return new Date((x.state === 'working' && x.shiftStart) || x.since).getTime(); }
 function stateChip(s, since) {
   return '<span class="status st-' + s + '"><span class="dot"></span>' + STATE[s] + (since && s !== 'off' ? ' · ' + dur(Date.now() - new Date(since).getTime()) : '') + '</span>';
 }
@@ -373,9 +375,9 @@ function viewClock() {
   if (st !== 'off') {
     var tick = function () {
       var el = $('#tmr'); if (!el) return clearInterval(TICK);
-      var start = new Date(me.shiftStart || me.since).getTime();
+      var start = timerFrom(me);
       el.textContent = clockDur(Date.now() - start);
-      $('#tmrl').textContent = (st === 'working' ? 'Shift started ' : STATE[st] + ' since ') + fmtTime(st === 'working' ? me.shiftStart : me.since);
+      $('#tmrl').textContent = st === 'working' ? 'Shift started ' + fmtTime(me.shiftStart) : STATE[st] + ' since ' + fmtTime(me.since) + (me.shiftStart ? ' · shift started ' + fmtTime(me.shiftStart) : '');
     };
     tick(); TICK = setInterval(tick, 1000);
   }

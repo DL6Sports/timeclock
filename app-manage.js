@@ -47,7 +47,7 @@ function mLive() {
         '<div class="card"><div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">On the clock right now</h3><button class="btn sec sm" id="rf">Refresh</button></div>' +
         (on.length ? '<div class="livegrid">' + on.map(function (p) {
           return '<div class="livecard" data-id="' + p.id + '"><div class="person">' + av(p) + '<div class="grow"><div class="b">' + esc(p.name) + '</div><div class="muted tiny">' + esc(p.onJob || p.position || p.department) + '</div></div></div>' +
-            '<div style="margin:8px 0 4px">' + stateChip(p.state) + ' <span class="b">' + dur(Date.now() - new Date(p.shiftStart || p.since).getTime()) + '</span></div>' +
+            '<div style="margin:8px 0 4px">' + stateChip(p.state) + ' <span class="b">' + dur(Date.now() - timerFrom(p)) + '</span></div>' +
             '<div class="muted tiny">' + (p.lastOnSite ? '📍 ' : '⚠️ ') + esc(p.lastPlace) + '</div>' + (p.longOpen ? '<span class="badge bg-r">Long shift</span>' : '') +
             '<div class="tiny b" style="color:var(--ink2);margin-top:8px">Open profile ›</div></div>';
         }).join('') + '</div>' : '<div class="muted small">Nobody is clocked in.</div>') + '</div>' +
@@ -109,7 +109,7 @@ function mStaffDetail(id) {
         (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '')) +
       (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (function () { var c = d.jobs.filter(function (j) { return j.canEditOwnTime && j.status === 'Active' && (all || j.id === p.id); }); return c.length ? '<span class="badge bg-r">⚠️ Can edit own time' + (all && c.length < d.jobs.length ? ': ' + esc(c.map(function (j) { return j.label; }).join(', ')) : '') + '</span>' : ''; })() + '</div>' +
       (p.notes ? '<div class="muted tiny" style="margin-top:6px">📝 ' + esc(p.notes) + '</div>' : '') +
-      '</div><div class="right">' + stateChip(st, d.state.since) + (all && d.state.jobLabel ? '<div class="muted tiny" style="margin-top:4px">' + esc(d.state.jobLabel) + '</div>' : '') + '</div></div>' +
+      '</div><div class="right">' + stateChip(st, timerFrom(d.state)) + (all && d.state.jobLabel ? '<div class="muted tiny" style="margin-top:4px">' + esc(d.state.jobLabel) + '</div>' : '') + '</div></div>' +
       (acts.length ? '<div class="row" style="margin-top:14px">' + acts.join('') + '</div>' : '') + '</div>' +
       (many ? '<div class="jobtabs" role="group" aria-label="Show hours for">' + [{ id: 'all', label: 'All jobs', status: 'Active' }].concat(d.jobs).map(function (j) { return '<button data-jt="' + esc(j.id) + '" aria-pressed="' + (d.view === j.id) + '" class="' + (d.view === j.id ? 'on' : '') + '">' + esc(j.label) + (j.status !== 'Active' ? ' (ended)' : '') + '</button>'; }).join('') + '</div>' : '') +
       (many ? '' : jobsCard(d, all, pay)) +
