@@ -299,3 +299,33 @@ label.f .wthelp{font-weight:400}
 .jobbox .btn.sec{background:#fff}
 .jobbox #sfjobf{border-top:1px solid rgba(44,60,140,.25);margin-top:14px;padding-top:14px}
 .jobbox.full{border-width:1px}
+/* "Can edit their own time": yellow while off, red while on */
+.ownbox{border:2px solid #F5A623;background:#fff6e3;color:#5e3300;border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.ownbox .ownst{display:inline-block;background:#F5A623;color:#141C40;font-size:11.5px;font-weight:800;border-radius:6px;padding:1px 8px;margin-left:4px}
+.ownbox.on{border-color:var(--red);background:var(--red-bg);color:#7f1116}
+.ownbox.on .ownst{background:var(--red);color:#fff}
+.chk input{flex:none}
+/* Dropdowns the same height as the other boxes (Safari and Mac draw them small by default) */
+select.in{-webkit-appearance:none;appearance:none;min-height:46px;padding-right:36px;text-overflow:ellipsis;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%232C3C8C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center}
+select.in:disabled{opacity:.6}
+/* One person, several jobs */
+.jobtabs{display:flex;gap:6px;overflow-x:auto;padding:4px;margin-bottom:14px;background:#fff;border:1px solid var(--line);border-radius:14px}
+.jobtabs button{flex:1 0 auto;border:0;background:transparent;border-radius:10px;padding:10px 14px;min-height:44px;font-weight:650;color:var(--muted);cursor:pointer;white-space:nowrap}
+.jobtabs button.on{background:var(--ink2);color:#fff}
+.jobtabs button:focus-visible{outline:3px solid #6362A5;outline-offset:-3px}
+table.t tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:800}
+.t td.num,.t th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.jobhd{font-size:16px;margin:6px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+.jobsec{border:2px solid var(--ink2);background:var(--blue-bg);border-radius:14px;padding:14px 16px 4px;margin-bottom:14px}
+.jobsec .row{margin-bottom:12px}
+.jobsec .row b{font-size:16px}
+.addjob{display:flex;align-items:center;gap:14px;border:2px dashed var(--ink2);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+.addjob .btn{flex:none;background:var(--ink2);min-height:44px}
+.phbox{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.jobsec.main{background:#fff;border-color:var(--ink)}
+.jobsec.main .rolebox{background:var(--bg)}
+.jobsec .rolebox{background:#fff;margin-bottom:14px}
+.jobsec .jn{font-size:17px}
+.jobsec.gone{background:#fff;border-style:dashed;border-color:var(--red);padding-bottom:14px}
+.jobsec.gone .jgone{color:#7f1116}
+.jrm{min-height:40px}

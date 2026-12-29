@@ -2,10 +2,10 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '17';
+var BUILD = '23';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
-var APP_VERSION = 'BETA 1.1'; // must match <meta name="build"> in index.html; bump both on every release
+var APP_VERSION = 'BETA 1.3'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, job: '', me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -255,30 +255,38 @@ function paintPhotos() {
 }
 new MutationObserver(function () { clearTimeout(PH_T); PH_T = setTimeout(paintPhotos, 30); }).observe(document.body, { childList: true, subtree: true });
 
-/** Choose a picture, crop it to a small square, then save it for this person. */
+/** Crops a chosen picture to a small square JPEG and hands it back as text. */
+function cropPhoto(f, cb) {
+  if (!f) return;
+  var url = URL.createObjectURL(f), im = new Image();
+  im.onload = function () {
+    var n = 240, side = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement('canvas'), data, q = 0.85; c.width = c.height = n;
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, n, n);
+    g.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) * 0.35, side, side, 0, 0, n, n);
+    do { data = c.toDataURL('image/jpeg', q); q -= 0.12; } while (data.length > 44000 && q > 0.2);
+    URL.revokeObjectURL(url); cb(data);
+  };
+  im.onerror = function () { toast('That file isn’t a picture this device can open', true); };
+  im.src = url;
+}
+function sendPhoto(id, img) {
+  return call('savePhoto', { staffId: id, data: img }).then(function (r) {
+    STAFF_META = null; if (img) S.photos[pidOf(id)] = { v: r.photoV, data: img };
+    if (S.me && pidOf(id) === S.me.mainId) S.me.profile.photoV = r.photoV;
+    return r.photoV;
+  });
+}
+var PHOTO_PICK = '<label class="btn sec sm" style="display:inline-block">Choose or take a photo<input type="file" accept="image/*" id="phfile" class="vh"></label>';
+/** The headshot window: pick, preview, save or remove. */
 function photoEditor(p, done) {
   var data = null, save = function (btn, img) {
     busy(btn, true);
-    call('savePhoto', { staffId: p.id, data: img }).then(function (r) { closeModal(); toast(img ? 'Headshot saved' : 'Headshot removed'); STAFF_META = null; if (img) S.photos[pidOf(p.id)] = { v: r.photoV, data: img }; done(r.photoV); }).catch(function (e) { busy(btn, false); fail(e); });
+    sendPhoto(p.id, img).then(function (v) { closeModal(); toast(img ? 'Headshot saved' : 'Headshot removed'); done(v); }).catch(function (e) { busy(btn, false); fail(e); });
   };
-  modal('Headshot', '<div style="text-align:center"><div id="phprev">' + av(p, 'xl') + '</div><p class="muted small">A clear photo of the face works best. It’s cropped to a square.</p>' +
-    '<label class="btn sec" style="display:inline-block">Choose or take a photo<input type="file" accept="image/*" id="phfile" class="vh"></label></div>',
+  modal('Headshot', '<div style="text-align:center"><div id="phprev">' + av(p, 'xl') + '</div><p class="muted small">A clear photo of the face works best. It’s cropped to a square.</p>' + PHOTO_PICK + '</div>',
     [{ label: 'Cancel', cls: 'sec' }].concat(p.photoV ? [{ label: 'Remove photo', cls: 'sec dangertxt', onClick: function (b) { save(b, ''); } }] : [],
       [{ label: 'Save photo', cls: 'gold', onClick: function (b) { if (!data) return toast('Choose a photo first', true); save(b, data); } }]));
-  $('#phfile').onchange = function () {
-    var f = this.files[0]; if (!f) return;
-    var url = URL.createObjectURL(f), im = new Image();
-    im.onload = function () {
-      var n = 240, side = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement('canvas'); c.width = c.height = n;
-      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, n, n);
-      g.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) * 0.35, side, side, 0, 0, n, n);
-      var q = 0.85; do { data = c.toDataURL('image/jpeg', q); q -= 0.12; } while (data.length > 44000 && q > 0.2);
-      URL.revokeObjectURL(url);
-      $('#phprev').innerHTML = '<div class="av xl"><img alt="Preview" src="' + data + '"></div>';
-    };
-    im.onerror = function () { toast('That file isn’t a picture this device can open', true); };
-    im.src = url;
-  };
+  $('#phfile').onchange = function () { cropPhoto(this.files[0], function (x) { data = x; $('#phprev').innerHTML = '<div class="av xl"><img alt="Preview" src="' + x + '"></div>'; }); };
 }
 
 function renderApp() {
@@ -536,7 +544,7 @@ function seasonBanner(list, short) {
 }
 function bindSeason(root) {
   $$('[data-seasgo]', root).forEach(function (b) { b.onclick = function () { S.tab = 'manage'; S.mtab = 'live'; S.detail = null; renderApp(); window.scrollTo(0, 0); }; });
-  $$('[data-seas]', root).forEach(function (b) { b.onclick = function () { openDetail(b.dataset.seas); }; });
+  $$('[data-seas]', root).forEach(function (b) { b.onclick = function () { openDetail(pidOf(b.dataset.seas), b.dataset.seas); }; });
 }
 
 // ─────────── My profile (view only; changes go through an Admin) ───────────
@@ -551,7 +559,7 @@ function viewProfile() {
     '<div class="card"><h3>' + (multi ? 'This job' : 'Job') + '</h3><dl class="pf">' + row('Role', roleLabel(me)) + row('Department', p.department) + row('Position', p.position) +
     (pres ? '' : row('Reports to', me.reportsToName)) + row('Home location', me.homeLocationName || 'None / travels') + row('Start date', p.startDate ? fmtDate(p.startDate, { weekday: undefined, year: 'numeric' }) : '') + '</dl>' +
     (multi ? '<p class="muted tiny" style="margin:10px 0 0">You have ' + me.jobs.length + ' jobs. To see another one, use <b>Switch job</b> in the menu.</p>' : '') + '</div>' +
-    '<div class="card"><h3>Employment</h3><dl class="pf">' + row('Worker type', p.workerType) + row('Work schedule', p.season === 'Seasonal' ? 'Part of the year (seasonal)' : 'All year (year-round)') + (p.season === 'Seasonal' ? row('Last day of the season', p.plannedEnd ? fmtDate(p.plannedEnd, { weekday: undefined, year: 'numeric' }) : '') : '') +
+    '<div class="card"><h3>Employment</h3><dl class="pf">' + row('Worker type', p.workerType) + row('Work schedule', p.season === 'Seasonal' ? 'Part of year (seasonal)' : 'All year (year-round)') + (p.season === 'Seasonal' ? row('Last day of the season', p.plannedEnd ? fmtDate(p.plannedEnd, { weekday: undefined, year: 'numeric' }) : '') : '') +
     (hourly ? row('Hourly pay', p.hourlyRate ? '$' + Number(p.hourlyRate).toFixed(2) + '/hour' : '') + row('Overtime', otText(p)) : row('Weekly target', (me.thisWeek.targetHours || 40) + ' hours, no overtime')) +
     row('Lunch', p.lunchPaid ? 'Paid' : 'Not paid') + row('Breaks', p.breakPaid ? 'Paid' : 'Not paid') +
     (con ? row('Invoice tool', me.invoiceTool ? 'On' : 'Off') : '') + (me.canEditOwnTime ? row('Own time', 'You can edit your own punches') : '') + '</dl></div>' +
@@ -573,7 +581,7 @@ function viewProfile() {
   }).catch(function () {});
 }
 function requestProfile() {
-  modal('Request a profile change', '<label class="f"><span>What needs to change?</span><select class="in" name="topic">' + ['Name or contact info', 'Department or position', 'Who I report to'].concat(S.me.profile.workerType === 'Hourly (W-2)' ? ['Pay rate'] : [], ['Work schedule (all year or seasonal)'], S.me.profile.workerType === 'Hourly (W-2)' ? ['Add or remove a job'] : [], ['Something else']).map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
+  modal('Request a profile change', '<label class="f"><span>What needs to change?</span><select class="in" name="topic">' + ['Name or contact info', 'Department or position', 'Who I report to'].concat(S.me.profile.workerType === 'Hourly (W-2)' ? ['Pay rate'] : [], ['Work schedule (all year or seasonal)', 'Add or remove a job', 'Something else']).map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
     '<label class="f"><span>What should it say? (required)</span><textarea class="in" name="note" rows="4" placeholder="e.g. My new phone number is 864-555-0100"></textarea></label>',
     [{ label: 'Cancel', cls: 'sec' }, { label: 'Send request', onClick: function (btn) {
       var v = formVals($('#mdb')); if (!v.note.trim()) return toast('Please describe the change', true);
@@ -634,7 +642,7 @@ function shiftHtml(sh, editable) {
   var o = sh.outTs ? fmtTime(sh.outTs) : sh.open ? 'now' : '?';
   return '<div class="shift"><div class="hd" onclick="this.nextSibling.classList.toggle(\'hidden\')">' +
     '<div class="grow"><div class="b">' + fmtDate(sh.date) + ' <span class="muted" style="font-weight:500">· ' + t + ' – ' + o + '</span></div>' +
-    '<div class="muted tiny">' + esc(sh.inPlace || '') + (sh.breakMin ? ' · break ' + sh.breakMin + 'm' : '') + (sh.lunchMin ? ' · lunch ' + sh.lunchMin + 'm' : '') + '</div>' +
+    (sh.showJob ? '<span class="badge bg-b">' + esc(sh.jobLabel) + '</span>' : '') + '<div class="muted tiny">' + esc(sh.inPlace || '') + (sh.breakMin ? ' · break ' + sh.breakMin + 'm' : '') + (sh.lunchMin ? ' · lunch ' + sh.lunchMin + 'm' : '') + '</div>' +
     '<div>' + flagBadges(sh.flags) + '</div></div><div class="hrs">' + hrs(sh.hours) + '<div class="muted tiny" style="font-weight:500">hrs</div></div></div>' +
     '<div class="det hidden">' + sh.punches.map(function (p) {
       return '<div class="prow"><div class="pt">' + TYPE[p.type] + '</div><div style="width:70px" class="b">' + fmtTime(p.ts) + '</div><div class="grow muted tiny">' + esc(p.onSite ? p.locationName : p.address) +
@@ -652,7 +660,7 @@ function historyBlock(res, editable) {
   return Object.keys(byWeek).sort().reverse().map(function (w) {
     var sum = wk[w];
     return '<div class="weekhd"><span>Week of ' + fmtDate(w, { weekday: undefined }) + '</span><span>' + (sum ? hrs(sum.total) + ' hrs' + (sum.overtime > 0 ? ' <span class="badge bg-r">OT ' + hrs(sum.overtime) + '</span>' : '') : '') + '</span></div>' +
-      byWeek[w].map(function (s) { return shiftHtml(s, editable); }).join('');
+      byWeek[w].map(function (s) { return shiftHtml(s, editable && s.canEdit !== false); }).join('');
   }).join('');
 }
 

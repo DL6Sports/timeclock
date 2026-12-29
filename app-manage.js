@@ -18,13 +18,16 @@ function viewManage() {
   if (S.detail) return mStaffDetail(S.detail);
   ({ live: mLive, staff: mStaff, requests: mRequests, profreq: mProfileReq, export: mExport, locations: mLocations, positions: mPositions, links: mLinks, help: mHelp, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
 }
-var PROFILE_HINT = '<div class="hint"><span>👆</span><span><b>Tap a name to open their profile.</b> From there you can clock them in or out, add or fix punches, edit their profile, reset their login or deactivate them.</span></div>';
+var PROFILE_HINT = '<div class="hint"><span>👆</span><span><b>Tap a name to open their profile.</b> From there you can clock them in or out, add or fix punches, edit their profile, see each job’s hours, reset their login or deactivate them.</span></div>';
 var POS = null;
 function wtHelp(wt) {
   return { 'Hourly (W-2)': 'Paid by the hour. Overtime after the weekly threshold is flagged.', 'Salary (W-2)': 'Still clocks in. Weekly target of 40 h, no overtime.', 'Contractor (1099)': 'Paid their hourly or set rate. Weekly target of 40 h, no overtime.' }[wt] || '';
 }
 function mv(html) { var m = $('#mv'); if (!m) throw new Error('STALE'); m.innerHTML = html; }
-function openDetail(id) { S.detail = id; viewManage(); window.scrollTo(0, 0); }
+/** id = the person; job = open on one of their jobs (default: all jobs together). */
+function openDetail(id, job) { S.detail = id; S.djob = job || 'all'; viewManage(); window.scrollTo(0, 0); }
+function jobsBadge(n) { return n > 1 ? ' <span class="badge bg-b">' + n + ' jobs</span>' : ''; }
+function usd(n) { return '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
 function mLive() {
   mv('<div class="loading"><span class="spin"></span></div>');
@@ -43,7 +46,7 @@ function mLive() {
         '<div class="kpi"><div class="v">' + flagged.length + '</div><div class="l">Need a look</div></div></div>' +
         '<div class="card"><div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">On the clock right now</h3><button class="btn sec sm" id="rf">Refresh</button></div>' +
         (on.length ? '<div class="livegrid">' + on.map(function (p) {
-          return '<div class="livecard" data-id="' + p.id + '"><div class="person">' + av(p) + '<div class="grow"><div class="b">' + esc(p.name) + '</div><div class="muted tiny">' + esc(p.position || p.department) + '</div></div></div>' +
+          return '<div class="livecard" data-id="' + p.id + '"><div class="person">' + av(p) + '<div class="grow"><div class="b">' + esc(p.name) + '</div><div class="muted tiny">' + esc(p.onJob || p.position || p.department) + '</div></div></div>' +
             '<div style="margin:8px 0 4px">' + stateChip(p.state) + ' <span class="b">' + dur(Date.now() - new Date(p.shiftStart || p.since).getTime()) + '</span></div>' +
             '<div class="muted tiny">' + (p.lastOnSite ? '📍 ' : '⚠️ ') + esc(p.lastPlace) + '</div>' + (p.longOpen ? '<span class="badge bg-r">Long shift</span>' : '') +
             '<div class="tiny b" style="color:var(--ink2);margin-top:8px">Open profile ›</div></div>';
@@ -55,8 +58,8 @@ function mLive() {
           else if (p.nearOvertime) f.push('<span class="badge bg-a">Near OT</span>');
           Object.keys(p.weekFlags).forEach(function (k) { if (k !== 'On the clock') f.push(flagBadges([k + ' ×' + p.weekFlags[k]]).replace('bg-x', k === 'Off-site' ? 'bg-a' : k === 'Edited' ? 'bg-b' : /Missing|Long/.test(k) ? 'bg-r' : 'bg-x')); });
           if (p.openRequests) f.push('<span class="badge bg-b">' + p.openRequests + ' request</span>');
-          return '<tr class="click" data-id="' + p.id + '"><td><div class="person">' + av(p) + '<div><div class="b pname">' + esc(p.name) + (p.isSelf ? ' <span class="muted tiny">(you)</span>' : '') + (p.mainId ? ' <span class="badge bg-b">Extra job</span>' : '') + '</div><div class="muted tiny">' + esc([p.position, p.department].filter(Boolean).join(' · ')) + (p.otEligible ? '' : ' · ' + esc(p.workerType)) + '</div></div></div></td>' +
-            '<td>' + stateChip(p.state) + '</td><td class="right b">' + hrs(p.thisWeek) + (p.allJobs ? '<div class="muted tiny" style="font-weight:500">' + hrs(p.allJobs) + ' all jobs</div>' : '') + '</td><td class="right">' + hrs(p.lastWeek) + '</td><td>' + (f.join('') || '<span class="muted tiny">—</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
+          return '<tr class="click" data-id="' + p.id + '"><td><div class="person">' + av(p) + '<div><div class="b pname">' + esc(p.name) + (p.isSelf ? ' <span class="muted tiny">(you)</span>' : '') + jobsBadge(p.jobCount) + '</div><div class="muted tiny">' + esc([p.position, p.department].filter(Boolean).join(' · ')) + (p.otEligible ? '' : ' · ' + esc(p.workerType)) + '</div></div></div></td>' +
+            '<td>' + stateChip(p.state) + (p.onJob && p.jobCount > 1 ? '<div class="muted tiny">' + esc(p.onJob) + '</div>' : '') + '</td><td class="right b">' + hrs(p.thisWeek) + (p.allJobs ? '<div class="muted tiny" style="font-weight:500">' + hrs(p.allJobs) + ' all jobs</div>' : '') + '</td><td class="right">' + hrs(p.lastWeek) + '</td><td>' + (f.join('') || '<span class="muted tiny">—</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
         }).join('') + '</tbody></table></div></div>');
       $$('[data-id]', $('#mv')).forEach(function (el) { el.onclick = function () { openDetail(el.dataset.id); }; });
       $('#rf').onclick = load; bindSeason($('#mv'));
@@ -69,129 +72,226 @@ function mLive() {
 function mStaffDetail(id) {
   mv('<div class="loading"><span class="spin"></span></div>');
   var range = S.drange || rangeFor('30');
-  call('staffDetail', { staffId: id, from: range[0], to: range[1] }).then(function (d) {
-    var p = d.profile, st = d.state.state, s = d.stats;
+  call('staffDetail', { staffId: id, view: S.djob || 'all', from: range[0], to: range[1] }).then(function (d) {
+    var p = d.profile, st = d.state.state, s = d.stats, all = d.view === 'all', many = d.jobs.length > 1, who = d.person || p;
+    var live = d.jobs.filter(function (j) { return j.status === 'Active' && j.canEdit; }), again = function () { mStaffDetail(id); };
     var acts = [];
-    if (d.canEdit && p.canClock && p.status === 'Active') {
+    if (d.canEdit && p.canClock && (all ? live.length : p.status === 'Active')) {
       if (st === 'off') acts.push('<button class="btn green sm" data-act="IN">Clock them in</button>');
       else acts.push('<button class="btn red sm" data-act="OUT">Clock them out</button>');
       acts.push('<button class="btn sec sm" id="addp">+ Add punch</button>');
     }
     if (d.canManageProfile) {
-      if (d.canEditProfile) acts.push('<button class="btn sec sm" id="edp">' + (p.mainId ? 'Edit job' : 'Edit profile') + '</button>');
+      if (d.canEditProfile) acts.push('<button class="btn sec sm" id="edp">' + (d.person ? 'Edit profile' : 'Edit job') + '</button>');
       if (!p.mainId) acts.push('<button class="btn sec sm" id="rst">Reset login</button>');
-      if (p.id !== S.me.profile.id) acts.push(p.status === 'Active' ? '<button class="btn sec sm" id="deact" style="color:var(--red)">' + (p.mainId ? 'End this job' : 'Deactivate') + '</button>' : '<button class="btn gold sm" id="react">' + (p.mainId ? 'Restart this job' : 'Reactivate') + '</button>');
+      if (pidOf(p.id) !== S.me.mainId) {
+        if (p.mainId) acts.push(p.status === 'Active' ? '<button class="btn sec sm" id="deact" style="color:var(--red)">End this job</button>' : '<button class="btn gold sm" id="react">Restart this job</button>');
+        else if (all || !many || p.status !== 'Active') acts.push(p.status === 'Active' ? '<button class="btn sec sm" id="deact" style="color:var(--red)">Deactivate</button>' : '<button class="btn gold sm" id="react">Reactivate</button>');
+      }
       acts.push('<button class="btn ghost sm" id="slog">Status history</button>');
     }
     if (d.canPhoto) acts.push('<button class="btn ghost sm" id="phme">' + (p.photoV ? 'Change or remove headshot' : 'Add headshot') + '</button>');
-    acts.push('<button class="btn ghost sm" id="expme">Export their hours</button>');
-    if (isAdmin() && p.workerType === 'Contractor (1099)') acts.push('<button class="btn ghost sm" id="invme">Stored invoices</button>');
+    acts.push('<button class="btn ghost sm" id="expme">Export ' + (all ? 'all their hours' : many ? 'this job’s hours' : 'their hours') + '</button>');
+    if (isAdmin() && !all && p.workerType === 'Contractor (1099)') acts.push('<button class="btn ghost sm" id="invme">Stored invoices</button>');
     var wmax = Math.max(8, Math.max.apply(null, d.weeks.map(function (w) { return w.total; })));
     var wks = d.weeks.slice().reverse();
+    var kpi = function (v, l, c) { return '<div class="kpi"><div class="v"' + (c ? ' style="color:var(--' + c + ')"' : '') + '>' + v + '</div><div class="l">' + l + '</div></div>'; };
+    var pay = s.payThis !== undefined, hasPay = pay && s.payThis !== null;
+    d.shifts.forEach(function (x) { x.showJob = all; });
     mv('<button class="btn ghost" id="back" style="padding-left:0">← Back</button>' +
-      (p.role === 'admin' ? '<div class="pres"><div class="crown">👑</div><div><b>President Admin</b><span>Top-level account · full control of DL6 Time Clock · can grant Admin access</span></div></div>' : '') +
+      (p.role === 'admin' ? '<div class="pres"><div class="crown">👑</div><div><b>President Admin</b><span>Top-level account · full control of DL6 Time Clock · sets how many Admins are allowed</span></div></div>' : '') +
       '<div class="card"' + (p.role === 'admin' ? ' style="border:2px solid #EC1E25"' : '') + '><div class="person" style="align-items:flex-start">' + av(p, 'lg') + '<div class="grow">' +
-      '<div style="font-size:20px;font-weight:800">' + esc(p.name) + ' ' + (p.status !== 'Active' ? '<span class="badge bg-r">' + (p.mainId ? 'Job ended' : 'Inactive') + '</span>' : '') + (p.mainId ? '<span class="badge bg-b">Extra job</span>' : '') + '</div>' +
-      '<div class="muted small">' + esc([p.position, p.department].filter(Boolean).join(' · ')) + '</div>' +
-      '<div class="small" style="margin-top:6px">' + [p.email ? '✉️ <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '', p.phone ? '📞 <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '', d.reportsToName ? 'Reports to ' + esc(d.reportsToName) : ''].filter(Boolean).join(' &nbsp; ') + '</div>' +
-      '<div style="margin-top:6px"><span class="badge ' + (p.role === 'admin' ? 'bg-r' : p.adminAccess ? 'bg-b' : 'bg-x') + '">' + esc(roleLabel(p)) + '</span><span class="badge bg-x">' + esc(p.workerType) + '</span><span class="badge ' + (p.season === 'Seasonal' ? 'bg-a' : 'bg-x') + '">' + p.season + (p.plannedEnd ? ' · ends ' + fmtDate(p.plannedEnd, { weekday: undefined }) : '') + '</span>' + (p.hourlyRate ? '<span class="badge bg-x">$' + Number(p.hourlyRate).toFixed(2) + '/h · OT ' + esc(p.otRate) + '×</span>' : '') + (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '') + (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (p.role === 'manager' && p.canEditOwnTime ? '<span class="badge bg-b">Can edit own time</span>' : '') + '</div>' +
+      '<div style="font-size:20px;font-weight:800">' + esc(p.name) + ' ' + (p.status !== 'Active' ? '<span class="badge bg-r">' + (p.mainId ? 'Job ended' : 'Inactive') + '</span>' : '') + jobsBadge(d.jobs.filter(function (j) { return j.status === 'Active'; }).length) + '</div>' +
+      '<div class="muted small">' + (all ? esc(d.jobs.filter(function (j) { return j.status === 'Active'; }).map(function (j) { return j.label; }).join(' · ')) : esc([p.position, p.department].filter(Boolean).join(' · '))) + '</div>' +
+      '<div class="small" style="margin-top:6px">' + [p.email ? '✉️ <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '', p.phone ? '📞 <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '', !all && d.reportsToName ? 'Reports to ' + esc(d.reportsToName) : ''].filter(Boolean).join(' &nbsp; ') + '</div>' +
+      '<div style="margin-top:6px"><span class="badge ' + (p.role === 'admin' ? 'bg-r' : p.adminAccess ? 'bg-b' : 'bg-x') + '">' + esc(roleLabel(p)) + '</span>' +
+      (all ? '' : '<span class="badge bg-x">' + esc(p.workerType) + '</span><span class="badge ' + (p.season === 'Seasonal' ? 'bg-a' : 'bg-x') + '">' + p.season + (p.plannedEnd ? ' · ends ' + fmtDate(p.plannedEnd, { weekday: undefined }) : '') + '</span>' + (p.hourlyRate ? '<span class="badge bg-x">$' + Number(p.hourlyRate).toFixed(2) + '/h · OT ' + esc(p.otRate) + '×</span>' : '') +
+        (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '')) +
+      (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (function () { var c = d.jobs.filter(function (j) { return j.canEditOwnTime && j.status === 'Active' && (all || j.id === p.id); }); return c.length ? '<span class="badge bg-r">⚠️ Can edit own time' + (all && c.length < d.jobs.length ? ': ' + esc(c.map(function (j) { return j.label; }).join(', ')) : '') + '</span>' : ''; })() + '</div>' +
       (p.notes ? '<div class="muted tiny" style="margin-top:6px">📝 ' + esc(p.notes) + '</div>' : '') +
-      '</div><div>' + stateChip(st, d.state.since) + '</div></div>' +
-      (acts.length ? '<div class="row" style="margin-top:14px">' + acts.join('') + '</div>' : '') + '</div>' + jobsCard(d) +
+      '</div><div class="right">' + stateChip(st, d.state.since) + (all && d.state.jobLabel ? '<div class="muted tiny" style="margin-top:4px">' + esc(d.state.jobLabel) + '</div>' : '') + '</div></div>' +
+      (acts.length ? '<div class="row" style="margin-top:14px">' + acts.join('') + '</div>' : '') + '</div>' +
+      (many ? '<div class="jobtabs" role="group" aria-label="Show hours for">' + [{ id: 'all', label: 'All jobs', status: 'Active' }].concat(d.jobs).map(function (j) { return '<button data-jt="' + esc(j.id) + '" aria-pressed="' + (d.view === j.id) + '" class="' + (d.view === j.id ? 'on' : '') + '">' + esc(j.label) + (j.status !== 'Active' ? ' (ended)' : '') + '</button>'; }).join('') + '</div>' : '') +
+      (many ? '' : jobsCard(d, all, pay)) +
       '<div class="kpis" style="margin-bottom:14px">' +
-      '<div class="kpi"><div class="v">' + hrs(s.thisWeek) + '</div><div class="l">This week</div></div>' +
-      '<div class="kpi"><div class="v">' + hrs(s.lastWeek) + '</div><div class="l">Last week</div></div>' +
-      '<div class="kpi"><div class="v">' + hrs(s.avgWeek4) + '</div><div class="l">4-week average</div></div>' +
-      '<div class="kpi"><div class="v">' + hrs(s.avgShift) + '</div><div class="l">Avg shift (30 days)</div></div>' +
-      '<div class="kpi"><div class="v">' + s.shifts30 + '</div><div class="l">Shifts (30 days)</div></div>' +
-      '<div class="kpi"><div class="v" style="color:' + (s.offSite30 ? 'var(--amber)' : 'inherit') + '">' + s.offSite30 + '</div><div class="l">Off-site shifts (30d)</div></div>' +
-      '<div class="kpi"><div class="v" style="color:' + (s.missing30 ? 'var(--red)' : 'inherit') + '">' + s.missing30 + '</div><div class="l">Missed punches (30d)</div></div>' +
-      '<div class="kpi"><div class="v">' + s.edited30 + '</div><div class="l">Edited shifts (30d)</div></div></div>' +
-      '<div class="card"><h3>Last 8 weeks</h3><div class="bars" style="grid-template-columns:repeat(8,1fr)">' + wks.map(function (w) { return '<div class="bar' + (w.overtime > 0 ? '" style="background:var(--red);height:' : '" style="height:') + Math.max(2, w.total / wmax * 100) + '%" title="' + hrs(w.total) + 'h"></div>'; }).join('') + '</div>' +
+      kpi(hrs(s.thisWeek), 'Hours this week') + kpi(hrs(s.lastWeek), 'Hours last week') +
+      (hasPay ? kpi(usd(s.payThis), 'Est. pay this week') + kpi(usd(s.payLast), 'Est. pay last week') : '') +
+      kpi(hrs(s.avgWeek4), '4-week average') + kpi(hrs(s.avgShift), 'Avg shift (30 days)') + kpi(s.shifts30, 'Shifts (30 days)') +
+      kpi(s.offSite30, 'Off-site shifts (30d)', s.offSite30 ? 'amber' : '') + kpi(s.missing30, 'Missed punches (30d)', s.missing30 ? 'red' : '') + kpi(s.edited30, 'Edited shifts (30d)') + '</div>' +
+      (many ? jobsCard(d, all, pay) : '') +
+      '<div class="card"><h3>Last 8 weeks' + (all ? ' <span class="muted small" style="font-weight:500">all jobs</span>' : '') + '</h3><div class="bars" style="grid-template-columns:repeat(8,1fr)">' + wks.map(function (w) { return '<div class="bar' + (w.overtime > 0 ? '" style="background:var(--red);height:' : '" style="height:') + Math.max(2, w.total / wmax * 100) + '%" title="' + hrs(w.total) + 'h"></div>'; }).join('') + '</div>' +
       '<div class="barlbl" style="grid-template-columns:repeat(8,1fr)">' + wks.map(function (w) { return '<div><b>' + hrs(w.total) + '</b>' + fmtDate(w.weekStart, { weekday: undefined }) + '</div>'; }).join('') + '</div></div>' +
-      '<div class="card"><h3>Shifts</h3>' + rangePicker('dr', S.drangeKey || '30') + '<div id="dsh">' + historyBlock({ shifts: d.shifts, weeks: d.weeks }, d.canEdit) + '</div></div>' +
+      '<div class="card"><h3>Shifts</h3>' + rangePicker('dr', S.drangeKey || '30') + '<div id="dsh">' + historyBlock({ shifts: d.shifts, weeks: d.listWeeks }, true) + '</div></div>' +
       '<div class="card"><h3>Time changes</h3><p class="muted small" style="margin-top:0">Every punch someone added, changed or removed for ' + esc(p.firstName) + ', newest first.' + (p.canEditOwnTime && p.role !== 'admin' ? ' <b>' + esc(p.firstName) + ' can edit their own time</b>, so their own changes show here too.' : '') + '</p><div id="tchg"><div class="loading"><span class="spin"></span></div></div></div>');
-    call('timeChanges', { staffId: id }).then(function (rows) {
+    var lab = {}; d.jobs.forEach(function (j) { lab[j.id] = j.label; });
+    call('timeChanges', { staffId: all ? id : p.id, all: all }).then(function (rows) {
       var el = $('#tchg'); if (!el) return;
       el.innerHTML = rows.length ? rows.map(function (r) {
-        return '<div class="prow"><div class="grow"><div class="b">' + esc(r.action) + ' · ' + esc(r.details) + (r.bySelf ? ' <span class="badge bg-a">Self-edit</span>' : '') + '</div><div class="muted tiny">' + esc(r.ts) + ' by ' + esc(r.actorName) + (r.reason ? ' — “' + esc(r.reason) + '”' : '') + '</div></div></div>';
+        return '<div class="prow"><div class="grow"><div class="b">' + esc(r.action) + ' · ' + esc(r.details) + (all ? ' <span class="badge bg-b">' + esc(lab[r.targetStaffId] || '') + '</span>' : '') + (r.bySelf ? ' <span class="badge bg-a">Self-edit</span>' : '') + '</div><div class="muted tiny">' + esc(r.ts) + ' by ' + esc(r.actorName) + (r.reason ? ' — “' + esc(r.reason) + '”' : '') + '</div></div></div>';
       }).join('') : '<div class="empty">No punch changes yet.</div>';
     }).catch(function () {});
-    $('#back').onclick = function () { S.detail = null; S.drange = null; S.drangeKey = null; viewManage(); };
-    bindRange('dr', function (f, t) { S.drange = [f, t]; S.drangeKey = $('#dr').value; mStaffDetail(id); });
+    $('#back').onclick = function () { S.detail = null; S.djob = null; S.drange = null; S.drangeKey = null; viewManage(); };
+    bindRange('dr', function (f, t) { S.drange = [f, t]; S.drangeKey = $('#dr').value; again(); });
+    $$('[data-jt]').forEach(function (b) { b.onclick = function () { S.djob = b.dataset.jt; again(); }; });
+    var clock = function (type, job, b) {
+      busy(b, true);
+      getLoc(true).then(function (loc) { var x = { type: type, forStaffId: job, reason: 'Manager punch' }; if (loc) { x.lat = loc.lat; x.lng = loc.lng; x.acc = loc.acc; } return call('punch', x); })
+        .then(function () { closeModal(); toast('Done'); again(); }).catch(function (e) { busy(b, false); fail(e); });
+    };
     $$('[data-act]').forEach(function (b) {
       b.onclick = function () {
+        if (b.dataset.act === 'IN' && all && live.length > 1) {
+          return modal('Clock ' + p.firstName + ' in to which job?', '<div class="muted small">They can only be on the clock in one job at a time.</div>', [{ label: 'Cancel', cls: 'sec' }].concat(live.map(function (j) { return { label: esc(j.label), onClick: function (x) { clock('IN', j.id, x); } }; })));
+        }
         if (!confirm((b.dataset.act === 'IN' ? 'Clock in ' : 'Clock out ') + p.firstName + ' now?')) return;
-        busy(b, true);
-        getLoc(true).then(function (loc) { var x = { type: b.dataset.act, forStaffId: id, reason: 'Manager punch' }; if (loc) { x.lat = loc.lat; x.lng = loc.lng; x.acc = loc.acc; } return call('punch', x); })
-          .then(function () { toast('Done'); mStaffDetail(id); }).catch(function (e) { busy(b, false); fail(e); });
+        clock(b.dataset.act, b.dataset.act === 'OUT' ? d.state.jobId || p.id : all ? live[0].id : p.id, b);
       };
     });
-    if ($('#addp')) $('#addp').onclick = function () { punchEditor(id, null); };
-    $$('[data-edit]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); punchEditor(id, { id: b.dataset.edit, ts: b.dataset.ts, type: b.dataset.type }); }; });
+    if ($('#addp')) $('#addp').onclick = function () { punchEditor(p.id, null, again, all && live.length > 1 ? live : null); };
+    $$('[data-edit]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); punchEditor(p.id, { id: b.dataset.edit, ts: b.dataset.ts, type: b.dataset.type }, again); }; });
     $$('[data-del]').forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation();
         askReason('Remove this punch?', '<p class="muted small" style="margin-top:0">It will be hidden from hours but kept in the audit log.</p>', function (v) {
-          call('deletePunch', { punchId: b.dataset.del, reason: v.reason }).then(function () { closeModal(); toast('Punch removed'); mStaffDetail(id); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
+          call('deletePunch', { punchId: b.dataset.del, reason: v.reason }).then(function () { closeModal(); toast('Punch removed'); again(); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
         });
       };
     });
-    if ($('#edp')) $('#edp').onclick = function () { if (p.mainId) jobForm(p, p); else staffForm(p); };
-    if (S.openEdit) { S.openEdit = false; staffForm(p); }
-    if ($('#phme')) $('#phme').onclick = function () { photoEditor(p, function (v) { if (pidOf(p.id) === S.me.mainId) S.me.profile.photoV = v; mStaffDetail(id); }); };
-    if ($('#addjob')) $('#addjob').onclick = function () { jobForm(p, null); };
-    $$('[data-jobopen]').forEach(function (b) { b.onclick = function () { openDetail(b.dataset.jobopen); }; });
-    if ($('#invme')) $('#invme').onclick = function () { S.invFor = id; S.detail = null; S.mtab = 'data'; viewManage(); };
-    if ($('#expme')) $('#expme').onclick = function () { S.exportFor = id; S.detail = null; S.mtab = 'export'; viewManage(); };
+    if ($('#edp')) $('#edp').onclick = function () { if (d.person) staffForm(d.person); else jobForm(p); };
+    if (S.openEdit) { S.openEdit = false; staffForm(who); }
+    if ($('#phme')) $('#phme').onclick = function () { photoEditor(p, again); };
+    if ($('#addjob')) $('#addjob').onclick = function () { staffForm(d.person, null, true); };
+    if ($('#invme')) $('#invme').onclick = function () { S.invFor = p.id; S.detail = null; S.mtab = 'data'; viewManage(); };
+    if ($('#expme')) $('#expme').onclick = function () { S.exportFor = all ? pidOf(id) : 'job:' + p.id; S.detail = null; S.mtab = 'export'; viewManage(); };
     if ($('#rst')) $('#rst').onclick = function () { resetLogin(p); };
     if ($('#deact')) $('#deact').onclick = function () { deactivate(p); };
     if ($('#react')) $('#react').onclick = function () { reactivate(p); };
     if ($('#slog')) $('#slog').onclick = function () {
-      call('statusLog', { staffId: id }).then(function (rows) {
-        modal('Status history — ' + p.name, rows.length ? rows.map(function (r) { return '<div class="prow"><div class="grow"><div class="b">' + esc(r.action) + ' · ' + esc(r.reason) + '</div><div class="muted tiny">' + esc(r.ts) + ' by ' + esc(r.byName) + (r.notes ? ' — ' + esc(r.notes) : '') + '</div></div></div>'; }).join('') : '<div class="muted">No history yet.</div>');
+      call('statusLog', { staffId: all ? id : p.id, all: all }).then(function (rows) {
+        modal('Status history — ' + p.name, rows.length ? rows.map(function (r) { return '<div class="prow"><div class="grow"><div class="b">' + esc(r.action) + ' · ' + esc(r.reason) + (all && lab[r.staffId] ? ' <span class="badge bg-b">' + esc(lab[r.staffId]) + '</span>' : '') + '</div><div class="muted tiny">' + esc(r.ts) + ' by ' + esc(r.byName) + (r.notes ? ' — ' + esc(r.notes) : '') + '</div></div></div>'; }).join('') : '<div class="muted">No history yet.</div>');
       }).catch(fail);
     };
   }).catch(fail);
 }
 
-// ─────────── Extra jobs (Hourly W-2) ───────────
-function jobsCard(d) {
-  var p = d.profile;
-  if (!d.canManageJobs || (p.workerType !== 'Hourly (W-2)') || (p.role === 'admin' && !d.jobs.length)) return '';
-  if (p.mainId && !d.jobs.length) return '';
-  var active = d.jobs.length ? d.jobs.filter(function (j) { return j.status === 'Active'; }).length : 1;
-  return '<div class="card"><div class="row" style="margin-bottom:' + (d.jobs.length ? 10 : 0) + 'px"><div class="grow"><h3 style="margin:0">Jobs at the company</h3><div class="muted small">' + (d.jobs.length ? 'One login. Each job has its own hours, manager and pay. Overtime counts all jobs together.' : 'Does ' + esc(p.firstName) + ' also work in another role here? Add it any time. They switch between jobs from their menu.') + '</div></div>' +
-    (!p.mainId && p.status === 'Active' ? (active < d.maxJobs ? '<button class="btn sm" id="addjob">+ Add another job</button>' : '<span class="muted tiny">Limit of ' + d.maxJobs + ' jobs reached</span>') : '') + '</div>' +
+// ─────────── Jobs ───────────
+/** Hours and pay for each job side by side, with a total. Tap a job to see only that one. */
+function jobsCard(d, all, pay) {
+  var many = d.jobs.length > 1, active = d.jobs.filter(function (j) { return j.status === 'Active'; }).length;
+  var add = !d.canManageJobs || d.person.status !== 'Active' ? '' : (d.person.jobs.length + 1 < d.maxJobs ? '<button class="btn sm" id="addjob">+ Add job</button>' : '<span class="muted tiny">Limit of ' + d.maxJobs + ' jobs reached</span>');
+  if (!many) return !add ? '' : '<div class="card"><div class="row"><div class="grow"><h3 style="margin:0">Jobs</h3><div class="muted small">1 of ' + d.maxJobs + ' jobs. Does ' + esc(d.profile.firstName) + ' work in another role here too?</div></div>' + add + '</div></div>';
+  if (!all) return '';
+  var money = function (v, j) { return v === null || v === undefined ? '<span class="muted tiny">' + (j.workerType === 'Hourly (W-2)' ? 'No rate set' : esc(j.workerType)) + '</span>' : usd(v); };
+  var sum = function (f) { return d.jobs.reduce(function (a, j) { return a + (j[f] || 0); }, 0); };
+  var ot = function (v) { return v > 0 ? ' <span class="badge bg-r">OT ' + hrs(v) + '</span>' : ''; };
+  return '<div class="card"><div class="row" style="margin-bottom:8px"><div class="grow"><h3 style="margin:0">Hours by job</h3><div class="muted small">Tap a job to see only that one.</div></div>' + add + '</div>' +
+    '<div class="tscroll"><table class="t"><thead><tr><th>Job</th><th class="num">This week</th>' + (pay ? '<th class="num">Est. pay</th>' : '') + '<th class="num">Last week</th>' + (pay ? '<th class="num">Est. pay</th>' : '') + '</tr></thead><tbody>' +
     d.jobs.map(function (j) {
-      return '<div class="prow"><div class="grow"><div class="b">' + esc(j.label) + (j.id === p.id ? ' <span class="badge bg-g">Viewing</span>' : '') + (j.status !== 'Active' ? ' <span class="badge bg-r">Ended</span>' : '') + '</div><div class="muted tiny">' + esc([j.department, j.reportsToName ? 'reports to ' + j.reportsToName : '', j.hourlyRate ? '$' + Number(j.hourlyRate).toFixed(2) + '/h' : ''].filter(Boolean).join(' · ')) + '</div></div>' +
-        (j.id === p.id ? '' : '<button class="btn sec sm" data-jobopen="' + esc(j.id) + '">Open</button>') + '</div>';
-    }).join('') + '</div>';
+      return '<tr class="click" data-jt="' + esc(j.id) + '"><td><div class="b pname">' + esc(j.label) + (j.status !== 'Active' ? ' <span class="badge bg-r">Ended</span>' : '') + '</div><div class="muted tiny">' + esc([roleLabel(j), j.reportsToName ? 'reports to ' + j.reportsToName : '', j.workerType, j.season === 'Seasonal' ? 'seasonal' : '', j.hourlyRate ? '$' + Number(j.hourlyRate).toFixed(2) + '/h' : ''].filter(Boolean).join(' · ')) + '</div></td>' +
+        '<td class="num b">' + hrs(j.thisWeek) + ot(j.otThis) + '</td>' + (pay ? '<td class="num">' + money(j.payThis, j) + '</td>' : '') + '<td class="num b">' + hrs(j.lastWeek) + ot(j.otLast) + '</td>' + (pay ? '<td class="num">' + money(j.payLast, j) + '</td>' : '') + '</tr>';
+    }).join('') +
+    '<tr class="tot"><td>All jobs</td><td class="num">' + hrs(sum('thisWeek')) + '</td>' + (pay ? '<td class="num">' + usd(sum('payThis')) + '</td>' : '') + '<td class="num">' + hrs(sum('lastWeek')) + '</td>' + (pay ? '<td class="num">' + usd(sum('payLast')) + '</td>' : '') + '</tr></tbody></table></div>' +
+    '<p class="muted tiny" style="margin:8px 0 0">Overtime counts all hourly jobs together.' + (pay ? ' Estimated pay is hours × rate before taxes, for hourly jobs only.' : '') + '</p></div>';
 }
-// Inside the add / edit profile form: a box that opens up to fill in another job.
-function jobBlock(p, meta, isNew) {
-  S.jobOpen = false;
-  var mine = (meta.staff || []).filter(function (s) { return p.id && s.mainId === p.id && s.status === 'Active'; });
-  if (mine.length + 1 >= meta.maxJobs) return mine.length ? '<div class="jobbox full" id="sfjob"><b>Other jobs: ' + esc(mine.map(function (s) { return s.position; }).join(', ')) + '</b><div class="muted small">That’s the limit of ' + meta.maxJobs + ' jobs per person.</div></div>' : '';
-  var bosses = (meta.allManagers || meta.managers).filter(function (m) { return m.id !== p.id; });
-  return '<div class="jobbox" id="sfjob"><div class="row" style="flex-wrap:nowrap"><div class="grow"><b>' + (mine.length ? 'Give this person another job' : 'Give this person a second job') + '</b><div class="muted small">' +
-    (mine.length ? 'Already also works as ' + esc(mine.map(function (s) { return s.position; }).join(', ')) + '. ' : 'For someone who works two roles here, like Front Desk and Event Staff. ') + (isNew ? 'You can also add it later from their profile.' : 'It keeps its own hours, manager and pay.') + '</div></div>' +
-    '<button type="button" class="btn sm" id="sfjobt" aria-expanded="false" aria-controls="sfjobf">+ Add job</button></div>' +
-    '<div id="sfjobf" class="hidden"><div class="grid2"><label class="f"><span>Department</span><select class="in" name="j_department" id="jfdep">' + depOptions('') + '</select></label>' +
-    '<label class="f"><span>Position *</span><select class="in" name="j_position" id="jfpos">' + posOptions('', '') + '</select></label>' +
-    '<label class="f"><span>Manager for this job *</span><select class="in" name="j_reportsTo">' + repOptions({ managers: bosses, staff: meta.staff }, 'staff', '', '') + '</select></label>' +
-    '<label class="f"><span>Start date</span><input class="in" type="date" name="j_startDate" value="' + todayYmd() + '"></label>' + payFields({}, 'j_') + '</div></div></div>';
+// Everything about one job: role, details, pay and settings. Used for the main job and every additional job.
+// k = the prefix for this job's fields ('' for the main job). o: main, pres (this is a President Admin), self, limited (roles and permissions locked), pid, personAdmin.
+var WT_H = 'Hourly (W-2)', WT_S = 'Salary (W-2)', WT_C = 'Contractor (1099)';
+function jobFields(j, meta, k, o) {
+  var op = function (v, l, on) { return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(l) + '</option>'; }, wt = j.workerType || WT_H, sea = j.season === 'Seasonal', adm = isAdm(), role = j.role || 'staff';
+  var full = meta.adminCount >= meta.maxAdmins && !o.personAdmin, lock = !meta.canChangeRoles || o.limited;
+  var chk = function (n, on, t, sub, id) { return '<label class="chk"' + (id ? ' id="' + k + id + '"' : '') + '><input type="checkbox" name="' + k + n + '"' + (on ? ' checked' : '') + '><span>' + t + '<br><span class="muted tiny">' + sub + '</span></span></label>'; };
+  var roleBox = o.pres && o.self ? '<div class="rolebox"><b>Role: President Admin</b><div class="muted tiny">Top-level account. You can’t remove your own role; the other President Admin can.</div></div>'
+    : '<div class="rolebox"><label class="f" style="margin:0"><span>Role in this job</span><select class="in" name="' + k + 'role" id="' + k + 'role"' + (lock ? ' disabled' : '') + '>' + op('staff', 'Staff — clocks in', role === 'staff') + op('manager', 'Manager — oversees staff', role === 'manager') +
+      (o.main && isAdmin() && (o.pres || meta.presidents < meta.maxPresidents) ? op('admin', 'President Admin — full control of everything', o.pres) : '') + '</select></label>' +
+      (o.main && isAdmin() ? '<div class="muted tiny" style="margin-top:6px">' + meta.presidents + ' of ' + meta.maxPresidents + ' President Admin spots used.</div>' : '') +
+      (meta.canChangeRoles ? '' : '<div class="muted tiny" style="margin-top:6px">Only Admins and the President Admin can change roles.</div>') +
+      (adm && !o.limited ? '<label class="chk" id="' + k + 'adm" style="margin:10px 0 0"><input type="checkbox" name="' + k + 'adminAccess"' + (j.adminAccess ? ' checked' : full ? ' disabled' : '') + '><span><b>Admin access</b> <span class="badge ' + (full ? 'bg-a' : 'bg-g') + '">' + meta.adminCount + ' of ' + meta.maxAdmins + ' Admin spots used</span><br><span class="muted tiny">Lets this manager add staff and managers, give Admin access, see pay rates, and answer profile requests. ' +
+        (full && !j.adminAccess ? '<b>No spots open.</b> ' + (isAdmin() ? 'Raise “Most Admins allowed” in Settings to add more.' : 'Ask a President Admin to raise the limit.') : '') + '</span></span></label>' : '') + '</div>';
+  return roleBox + '<div class="grid2"><label class="f"><span>Department</span><select class="in" name="' + k + 'department" id="' + k + 'dep">' + depOptions(j.department) + '</select></label>' +
+    '<label class="f"><span>Position' + (o.main ? '' : ' *') + '</span><select class="in" name="' + k + 'position" id="' + k + 'pos">' + posOptions(j.department, j.position) + '</select></label>' +
+    '<label class="f" id="' + k + 'repw"><span>Reports to *</span><select class="in" name="' + k + 'reportsTo" id="' + k + 'rep">' + repOptions(jobBosses(meta, o), o.pres ? 'manager' : role, j.reportsTo, o.pid) + '</select></label>' +
+    '<label class="f"><span>Home location</span><select class="in" name="' + k + 'homeLocationId">' + op('', '— None / travels —') + meta.locations.map(function (l) { return op(l.id, l.name, l.id === j.homeLocationId); }).join('') + '</select></label>' +
+    '<label class="f"><span>Worker type</span><select class="in" name="' + k + 'workerType" id="' + k + 'wt">' + meta.workerTypes.map(function (w) { return op(w, w, w === wt); }).join('') + '</select><div class="wthelp" id="' + k + 'wth" style="margin:6px 0 0"></div></label>' +
+    '<label class="f"><span>Start date</span><input class="in" type="date" name="' + k + 'startDate" value="' + esc(j.startDate || todayYmd()) + '"></label>' +
+    '<label class="f"><span>Work schedule</span><select class="in" name="' + k + 'season" id="' + k + 'sea">' + op('Year-round', 'All year (year-round)', !sea) + op('Seasonal', 'Part of year (seasonal)', sea) + '</select></label>' +
+    '<label class="f" id="' + k + 'end"><span>Last day of the season (optional)</span><input class="in" type="date" name="' + k + 'plannedEnd" value="' + esc(j.plannedEnd || '') + '"><div class="wthelp" style="margin:6px 0 0">The manager for this job gets an alert when it’s close. It never deactivates them.</div></label></div>' +
+    (adm ? '<div class="grid2" id="' + k + 'pay">' + payFields(j, k) + '</div>' +
+      '<div class="grid2">' + chk('lunchPaid', j.lunchPaid, 'Lunch is paid', 'On by default for Salary only.') + chk('breakPaid', j.breakPaid, 'Breaks are paid', 'On by default for Salary only.') + '</div>' : '') +
+    chk('canClock', j.canClock !== false, 'Clocks in and out', 'Turn off for managers who only oversee time.') +
+    (adm ? chk('invoiceTool', wt === WT_C ? j.invoiceTool !== false : true, 'Invoice tool', 'Adds an Invoices tab so they can make and download PDF invoices from this job’s hours.', 'inv') : '') +
+    (adm && !(o.pres && o.self) && !o.limited ? '<label class="chk ownbox" id="' + k + 'cet"><input type="checkbox" name="' + k + 'canEditOwnTime"' + (!o.pres && j.canEditOwnTime ? ' checked' : '') + '><span><b>⚠️ Can edit their own time</b> <span class="ownst"></span><br><span class="small">Keep this off for most people. When it’s on, they can add, change or remove their own punches in this job without approval. Their manager still sees every change under Time changes.</span></span></label>' : '');
 }
-function bindJobBlock() {
-  var t = $('#sfjobt'); if (!t) return;
-  t.onclick = function () {
-    S.jobOpen = !S.jobOpen;
-    $('#sfjobf').classList.toggle('hidden', !S.jobOpen); $('#sfjob').classList.toggle('open', S.jobOpen);
-    t.textContent = S.jobOpen ? 'Don’t add' : '+ Add job'; t.classList.toggle('sec', S.jobOpen); t.setAttribute('aria-expanded', S.jobOpen);
-    if (S.jobOpen) $('#jfdep').focus();
+function jobBosses(meta, o) { return o.main && !o.limited ? meta : Object.assign({}, meta, { managers: meta.allManagers }); }
+function bindJobFields(k, meta, o) {
+  var g = function (x) { return $('#' + k + x); }, set = function (el, on) { if (el) el.style.display = on ? '' : 'none'; };
+  var show = function () {
+    var wt = g('wt').value, r = g('role') ? g('role').value : 'admin';
+    set(g('end'), g('sea').value === 'Seasonal'); set(g('pay'), wt === WT_H); set(g('inv'), wt === WT_C);
+    set(g('adm'), r === 'manager'); set(g('repw'), r !== 'admin'); set(g('cet'), r !== 'admin');
+    g('wth').textContent = wtHelp(wt);
   };
-  $('#jfdep').onchange = function () { $('#jfpos').innerHTML = posOptions(this.value, ''); };
-  bindPay('j_');
+  g('dep').onchange = function () { g('pos').innerHTML = posOptions(this.value, ''); };
+  g('sea').onchange = show;
+  g('wt').onchange = function () { show(); ['lunchPaid', 'breakPaid'].forEach(function (n) { var c = $('#mdb [name=' + k + n + ']'); if (c) c.checked = g('wt').value === WT_S; }); };
+  if (g('role')) g('role').onchange = function () { g('rep').innerHTML = repOptions(jobBosses(meta, o), this.value, g('rep').value, o.pid); show(); };
+  var own = g('cet');
+  if (own) { var oc = $('input', own), ow = function () { own.classList.toggle('on', oc.checked); $('.ownst', own).textContent = oc.checked ? 'ON' : 'OFF'; }; oc.onchange = ow; ow(); }
+  show(); bindPay(k);
+}
+// The jobs part of the profile form: the main job, one section per additional job, and "+ Add job" until the President Admin's limit.
+var JSEQ = 0;
+function bindJobs(p, meta, o, startJob) {
+  var box = $('#sfjobs'), isNew = !p.id;
+  var secs = function () { return $$('.jobsec', box); }, alive = function () { return secs().filter(function (e) { return !e.dataset.end; }); };
+  var draw = function () {
+    var on = alive(), many = secs().length > 1;
+    secs().forEach(function (el, i) {
+      var main = i === 0, gone = !!el.dataset.end;
+      $('.jn', el).textContent = main ? 'Main job' : 'Job ' + (i + 1);
+      $('.jbody', el).classList.toggle('hidden', gone); $('.jgone', el).classList.toggle('hidden', !gone); el.classList.toggle('gone', gone);
+      var b = $('.jrm', el), can = gone || (isAdm() && many && on.length > 1 && !(main && (isNew || o.pres)));
+      b.classList.toggle('hidden', !can); b.textContent = gone ? 'Undo' : 'Remove job'; b.classList.toggle('dangertxt', !gone);
+    });
+    var a = $('#sfja'); if (!a) return;
+    var n = on.length, full = n >= meta.maxJobs;
+    a.innerHTML = full ? '<div class="grow"><b>' + n + ' of ' + meta.maxJobs + ' jobs</b><div class="muted small">That’s the limit per person.' + (isAdmin() ? ' You can change it in Settings.' : ' A President Admin can raise it.') + '</div></div>'
+      : '<div class="grow"><b>' + (n > 1 ? 'Add another job' : 'Does this person work in another role too?') + '</b><div class="muted small">' + n + ' of ' + meta.maxJobs + ' jobs. Each job has its own role, manager, hours and pay.</div></div><button type="button" class="btn sm" id="sfjadd">+ Add job</button>';
+    if (!full) $('#sfjadd').onclick = function () { add({}, true); };
+    a.classList.toggle('hidden', meta.maxJobs < 2 && n < 2);
+  };
+  var section = function (j, k, oo) {
+    var el = document.createElement('div'); el.className = 'jobsec' + (oo.main ? ' main' : ''); el.dataset.k = k; if (j.id) el.dataset.id = j.id;
+    el.innerHTML = '<div class="row"><div class="grow"><b class="jn"></b> <span class="muted small">' + (j.id ? esc(j.position || '') : oo.main ? '' : 'new') + '</span></div><button type="button" class="btn sec sm jrm hidden"></button></div>' +
+      '<div class="jgone hidden small">This job ends when you press <b>Save</b>. Its hours are kept, and you can restart it later from their page.' + (oo.main ? ' Their next job becomes the main one.' : '') + '</div><div class="jbody">' + jobFields(j, meta, k, oo) + '</div>';
+    $('#sfjl').appendChild(el); bindJobFields(k, meta, oo);
+    $('.jrm', el).onclick = function () { if (!j.id) el.remove(); else if (el.dataset.end) delete el.dataset.end; else el.dataset.end = '1'; draw(); };
+    return el;
+  };
+  var add = function (j, open) {
+    var k = 'j' + (++JSEQ) + '_', el = section(j, k, Object.assign({}, o, { main: false, pres: false }));
+    draw();
+    if (open) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); ($('#' + k + 'role') || $('#' + k + 'dep')).focus({ preventScroll: true }); }
+  };
+  box.innerHTML = '<div id="sfjl"></div>' + (isAdm() ? '<div class="addjob" id="sfja"></div>' : '');
+  section(p, '', o);
+  (p.jobs || []).forEach(function (j) { add(j); });
+  draw();
+  if (startJob && alive().length < meta.maxJobs) add({}, true);
+}
+/** Pulls the additional jobs out of the form values: v.jobs = kept and new ones, v.endJobs = ones to end. */
+function readJobs(v) {
+  v.jobs = []; v.endJobs = [];
+  $$('#sfjobs .jobsec').forEach(function (el, i) {
+    var k = el.dataset.k, o = el.dataset.id ? { id: el.dataset.id } : {};
+    if (i) Object.keys(v).forEach(function (n) { if (n.indexOf(k) === 0) { o[n.slice(k.length)] = v[n]; delete v[n]; } });
+    if (el.dataset.end) v.endJobs.push(el.dataset.id); else if (i) v.jobs.push(o);
+  });
+}
+function bindFormPhoto(p) {
+  S.formPhoto = null; // null = no change, '' = remove
+  if (!$('#phfile')) return;
+  $('#phfile').onchange = function () { cropPhoto(this.files[0], function (x) { S.formPhoto = x; $('#phprev').innerHTML = '<div class="av lg"><img alt="Preview" src="' + x + '"></div>'; $('#phrm').classList.remove('hidden'); }); };
+  $('#phrm').onclick = function () { S.formPhoto = p.photoV ? '' : null; $('#phprev').innerHTML = av({ name: p.name || '' }, 'lg'); this.classList.add('hidden'); $('#phfile').value = ''; };
 }
 function payFields(p, k) {
   k = k || '';
@@ -208,29 +308,20 @@ function bindPay(k) {
   };
   h.oninput = o.oninput = show; show();
 }
-/** main = the person; job = the extra job to edit, or null to add one; req = the profile request being answered. */
-function jobForm(main, job, req) {
+/** For an Admin who oversees only one of someone's jobs: edits just that job. */
+function jobForm(j) {
   Promise.all([call('listStaff'), POS || call('getPositions')]).then(function (r) {
-    var meta = STAFF_META = r[0], j = job || { otRate: '1.5' }; POS = r[1];
-    var bosses = meta.allManagers.filter(function (m) { return m.id !== pidOf(main.id); });
-    modal((job ? 'Edit job: ' : 'Add a job for ') + (job ? (j.position || 'Job') : main.name), reqNote(req) +
-      (job ? '' : '<p class="muted small" style="margin-top:0">This is a second description for the same person. It can have its own manager and pay.</p>') +
-      '<div class="grid2"><label class="f"><span>Department</span><select class="in" name="department" id="sfdep">' + depOptions(j.department) + '</select></label>' +
-      '<label class="f"><span>Position *</span><select class="in" name="position" id="sfpos">' + posOptions(j.department, j.position) + '</select></label>' +
-      '<label class="f"><span>Reports to *</span><select class="in" name="reportsTo">' + repOptions({ managers: bosses, staff: meta.staff }, 'staff', j.reportsTo, '') + '</select></label>' +
-      '<label class="f"><span>Home location</span><select class="in" name="homeLocationId"><option value="">— None / travels —</option>' + meta.locations.map(function (l) { return '<option value="' + esc(l.id) + '"' + (l.id === j.homeLocationId ? ' selected' : '') + '>' + esc(l.name) + '</option>'; }).join('') + '</select></label>' +
-      payFields(j) + '<label class="f"><span>Start date</span><input class="in" type="date" name="startDate" value="' + esc(j.startDate || todayYmd()) + '"></label></div>' +
-      '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(j.notes || '') + '</textarea></label>' + reqComment(req),
-      [{ label: 'Cancel', cls: 'sec' }, { label: job ? 'Save job' : 'Add job', cls: 'gold', onClick: function (btn) {
-        var v = formVals($('#mdb')); v.mainId = pidOf(main.id); if (job) v.id = job.id; if (req) v.requestId = req.id;
-        busy(btn, true);
-        call('saveJob', v).then(function () { closeModal(); toast(job ? 'Job saved' : 'Job added'); STAFF_META = null; if (req) return viewManage(); S.tab = 'manage'; openDetail(job ? job.id : v.mainId); }).catch(function (e) { busy(btn, false); fail(e); });
+    var meta = STAFF_META = r[0]; POS = r[1];
+    var o = { pid: j.id, personAdmin: j.adminAccess };
+    modal('Edit job: ' + (j.position || 'Job'), jobFields(j, meta, '', o) + '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(j.notes || '') + '</textarea></label>',
+      [{ label: 'Cancel', cls: 'sec' }, { label: 'Save job', cls: 'gold', onClick: function (btn) {
+        var v = formVals($('#mdb')); v.id = j.id; busy(btn, true);
+        call('saveJob', v).then(function () { closeModal(); toast('Job saved'); STAFF_META = null; mStaffDetail(S.detail); }).catch(function (e) { busy(btn, false); fail(e); });
       } }]);
-    $('#sfdep').onchange = function () { $('#sfpos').innerHTML = posOptions(this.value, ''); };
-    bindPay();
+    bindJobFields('', meta, o);
   }).catch(fail);
 }
-function reqNote(q) { return q ? '<div class="hint" style="margin:0 0 14px"><span>✏️</span><span><b>' + esc(q.staffName) + ' asked:</b> ' + esc(q.topic) + ' — “' + esc(q.note) + '”</span></div>' : ''; }
+function reqNote(q) { return q ? '<div class="hint" style="margin:0 0 14px"><span>✏️</span><span><b>' + esc(q.staffName) + ' asked:</b> ' + esc(q.topic) + (q.job ? ' (' + esc(q.jobLabel) + ')' : '') + ' — “' + esc(q.note) + '”</span></div>' : ''; }
 function reqComment(q) { return q ? '<label class="f"><span>Comment to ' + esc(q.staffName.split(' ')[0]) + ' (optional)</span><input class="in" name="requestComment" placeholder="e.g. Updated your phone number"></label>' : ''; }
 
 // ─────────── Profile requests (all Admins; first one to act answers it) ───────────
@@ -255,22 +346,21 @@ function reviewProfileReq(q) {
     call('resolveProfileRequest', { id: q.id, approve: approve, resolution: v.resolution }).then(function () { closeModal(); toast(approve ? 'Marked as done' : 'Declined'); viewManage(); }).catch(function (e) { closeModal(); fail(e); viewManage(); });
   }; };
   modal('Profile request — ' + q.staffName, '<div class="hint" style="margin:0 0 12px"><span>✏️</span><span><b>' + esc(q.topic) + '</b><br>' + esc(q.note) + '</span></div>' + threadHtml(q) +
-    '<div class="row" style="margin:14px 0"><button class="btn gold grow" id="pqedit">' + (q.job ? 'Open their profile' : 'Open their profile to make the change') + '</button>' + (q.job ? '<button class="btn gold grow" id="pqjob">Open their ' + esc(q.jobLabel) + ' job</button>' : '') + '</div>' +
+    '<div class="row" style="margin:14px 0"><button class="btn gold grow" id="pqedit">' + 'Open their profile to make the change</button>' + '</div>' +
     '<p class="muted tiny">Saving the profile marks this as done and lets them know. Already handled it another way? Use <b>Mark as done</b>.</p>' +
     '<label class="f"><span>Comment to ' + esc(q.staffName.split(' ')[0]) + ' (required to decline)</span><textarea class="in" name="resolution" rows="2"></textarea></label>',
     [{ label: 'Keep pending', cls: 'sec' }, { label: 'Decline', cls: 'sec', onClick: send(false) }, { label: 'Mark as done', cls: 'sec', onClick: send(true) }]);
   $('#pqedit').onclick = function () { staffForm(q.profile, q); };
-  if ($('#pqjob')) $('#pqjob').onclick = function () { jobForm(q.profile, q.job, q); };
 }
 
-function punchEditor(staffId, p, onDone) {
+function punchEditor(staffId, p, onDone, jobs) {
   var types = Object.keys(TYPE).map(function (k) { return '<option value="' + k + '"' + (p && p.type === k ? ' selected' : '') + '>' + TYPE[k] + '</option>'; }).join('');
-  askReason(p ? 'Edit punch' : 'Add a punch',
+  askReason(p ? 'Edit punch' : 'Add a punch', (jobs ? '<label class="f"><span>Job</span><select class="in" name="job">' + jobs.map(function (j) { return '<option value="' + esc(j.id) + '">' + esc(j.label) + '</option>'; }).join('') + '</select></label>' : '') +
     '<label class="f"><span>Type</span><select class="in" name="type">' + types + '</select></label>' +
     '<label class="f"><span>Date & time</span><input class="in" type="datetime-local" name="time" value="' + localInput(p ? p.ts : null) + '"></label>' +
     '<label class="f"><span>Note (optional)</span><input class="in" name="note"></label>',
     function (v) {
-      var req = p ? call('editPunch', { punchId: p.id, time: v.time, type: v.type, note: v.note || undefined, reason: v.reason }) : call('addPunch', { staffId: staffId, time: v.time, type: v.type, note: v.note, reason: v.reason });
+      var req = p ? call('editPunch', { punchId: p.id, time: v.time, type: v.type, note: v.note || undefined, reason: v.reason }) : call('addPunch', { staffId: v.job || staffId, time: v.time, type: v.type, note: v.note, reason: v.reason });
       req.then(function () { closeModal(); toast('Saved'); (onDone || function () { mStaffDetail(staffId); })(); }).catch(function (e) { fail(e); busy($('#mdft .btn:last-child'), false); });
     });
 }
@@ -284,9 +374,9 @@ function mStaff() {
     var show = S.staffFilter || 'Active';
     var draw = function () {
       var q = ($('#sq') && $('#sq').value || '').toLowerCase();
-      var rows = r.staff.filter(function (s) { return (show === 'All' || s.status === show) && (!q || (s.name + ' ' + s.department + ' ' + s.position + ' ' + s.email).toLowerCase().indexOf(q) >= 0); });
+      var rows = r.staff.filter(function (s) { return (show === 'All' || s.status === show) && (!q || (s.name + ' ' + s.email + ' ' + s.jobs.map(function (j) { return j.department + ' ' + j.position; }).join(' ')).toLowerCase().indexOf(q) >= 0); });
       $('#stbl').innerHTML = rows.length ? rows.map(function (s) {
-        return '<tr class="click" data-id="' + s.id + '"><td><div class="person">' + av(s) + '<div><div class="b pname">' + esc(s.name) + (s.mainId ? ' <span class="badge bg-b">Extra job</span>' : '') + '</div><div class="muted tiny">' + esc(s.email || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div></td><td>' + esc(roleLabel(s)) + '<div class="muted tiny">' + esc(s.workerType) + (s.season === 'Seasonal' ? ' · Seasonal' : '') + '</div></td><td>' + esc(s.reportsToName || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">' + (s.mainId ? 'Ended' : 'Inactive') + '</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
+        return '<tr class="click" data-id="' + s.id + '"><td><div class="person">' + av(s) + '<div><div class="b pname">' + esc(s.name) + jobsBadge(s.jobs.length) + '</div><div class="muted tiny">' + esc(s.email || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div>' + s.jobs.slice(1).map(function (j) { return '<div class="muted tiny">+ ' + esc(j.label) + '</div>'; }).join('') + '</td><td>' + s.jobs.map(roleLabel).filter(function (n, i, a) { return a.indexOf(n) === i; }).map(esc).join('<br>') + '<div class="muted tiny">' + esc(s.workerType) + (s.season === 'Seasonal' ? ' · Seasonal' : '') + '</div></td><td>' + (s.jobs.map(function (j) { return j.reportsToName; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).map(esc).join('<br>') || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">' + (s.mainId ? 'Ended' : 'Inactive') + '</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
       }).join('') : '<tr><td colspan="6" class="empty">No one matches.</td></tr>';
       $$('#stbl [data-id]').forEach(function (el) { el.onclick = function () { openDetail(el.dataset.id); }; });
     };
@@ -301,39 +391,20 @@ function mStaff() {
   }).catch(fail);
 }
 
-function staffForm(p, req) {
+function staffForm(p, req, startJob) {
   var go = function (meta) {
-    var isNew = !p; p = p || { role: 'staff', workerType: 'Hourly (W-2)', canClock: true, reportsTo: '', season: 'Year-round' };
+    var isNew = !p; p = p || { role: 'staff', workerType: WT_H, canClock: true, reportsTo: '', season: 'Year-round' };
     var self = pidOf(p.id) === S.me.mainId;
     var isPres = p.role === 'admin';
-    var roleOpts = '<option value="staff"' + (p.role === 'staff' ? ' selected' : '') + '>Staff — clocks in</option><option value="manager"' + (p.role === 'manager' ? ' selected' : '') + '>Manager — oversees staff</option>' + (isAdmin() && (isPres || meta.presidents < meta.maxPresidents) ? '<option value="admin"' + (isPres ? ' selected' : '') + '>President Admin — full control of everything</option>' : '');
-    var spots = meta.adminCount + ' of ' + meta.maxAdmins + ' Admin spots used';
-    var roleBlock = isPres && self
-      ? '<div class="rolebox"><b>Role: President Admin</b><div class="muted tiny">Top-level account. You can’t remove your own role; the other President Admin can.</div></div>'
-      : '<div class="rolebox"><label class="f" style="margin:0"><span>Role — choose this first</span><select class="in" name="role" id="sfrole"' + (meta.canChangeRoles && !(req && !isAdmin()) ? '' : ' disabled') + '>' + roleOpts + '</select></label>' +
-        (isAdmin() ? '<div class="muted tiny" style="margin-top:6px" id="sfpres">' + meta.presidents + ' of ' + meta.maxPresidents + ' President Admin spots used.</div>' : '') +
-        (meta.canChangeRoles ? '' : '<div class="muted tiny" style="margin-top:6px">Only Admins and the President Admin can change roles.</div>') +
-        (isAdmin() ? '<label class="chk" id="sfadm" style="margin:10px 0 0' + (p.role === 'manager' ? '' : ';display:none') + '"><input type="checkbox" name="adminAccess"' + (p.adminAccess ? ' checked' : '') + '><span><b>Admin access</b><br><span class="muted tiny">Lets this manager add staff and managers, and see Locations, Departments & Positions and Links. Only a President Admin can grant it. ' + spots + '.</span></span></label>' : '') + '</div>';
-    var opt = function (arr, val, lab) { return arr.map(function (a) { var v = typeof a === 'string' ? a : a.id, l = typeof a === 'string' ? (lab ? lab(a) : a) : a.name; return '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join(''); };
+    var jo = { main: true, pres: isPres, self: self, limited: !!req && !isAdmin(), pid: p.id, personAdmin: !!p.adminAccess || (p.jobs || []).some(function (j) { return j.adminAccess; }) };
     modal(isNew ? 'Add staff member' : 'Edit ' + p.name,
-      reqNote(req) + roleBlock + '<div class="grid2"><label class="f"><span>First name *</span><input class="in" name="firstName" value="' + esc(p.firstName || '') + '"></label>' +
+      reqNote(req) + '<div class="grid2"><label class="f"><span>First name *</span><input class="in" name="firstName" value="' + esc(p.firstName || '') + '"></label>' +
       '<label class="f"><span>Last name *</span><input class="in" name="lastName" value="' + esc(p.lastName || '') + '"></label>' +
       '<label class="f"><span>Work email</span><input class="in" type="email" name="email" value="' + esc(p.email || '') + '"></label>' +
       '<label class="f"><span>Phone</span><input class="in" type="tel" name="phone" value="' + esc(p.phone || '') + '"></label>' +
-      '<label class="f"><span>Department</span><select class="in" name="department" id="sfdep">' + depOptions(p.department) + '</select></label>' +
-      '<label class="f"><span>Position</span><select class="in" name="position" id="sfpos">' + posOptions(p.department, p.position) + '</select></label>' +
-      ('<label class="f" id="sfrepw"' + (isPres ? ' style="display:none"' : '') + '><span>Reports to *</span><select class="in" name="reportsTo" id="sfrep">' + repOptions(meta, isPres ? 'manager' : p.role, p.reportsTo, p.id) + '</select></label>') +
-      '<label class="f"><span>Home location</span><select class="in" name="homeLocationId"><option value="">— None / travels —</option>' + opt(meta.locations, p.homeLocationId) + '</select></label>' +
-      '<label class="f"><span>Worker type</span><select class="in" name="workerType" id="sfwt">' + opt(meta.workerTypes, p.workerType) + '</select><div class="wthelp" id="sfwth" style="margin:6px 0 0">' + esc(wtHelp(p.workerType)) + '</div></label>' +
-      '<label class="f"><span>Start date</span><input class="in" type="date" name="startDate" value="' + esc(p.startDate || todayYmd()) + '"></label>' +
-      '<label class="f"><span>Work schedule</span><select class="in" name="season" id="sfsea"><option value="Year-round"' + (p.season !== 'Seasonal' ? ' selected' : '') + '>All year (year-round)</option><option value="Seasonal"' + (p.season === 'Seasonal' ? ' selected' : '') + '>Part of the year (seasonal)</option></select></label>' +
-      '<label class="f" id="sfend"><span>Last day of the season (optional)</span><input class="in" type="date" name="plannedEnd" value="' + esc(p.plannedEnd || '') + '"><div class="wthelp" style="margin:6px 0 0">Their manager gets an alert when it’s close. It never deactivates them.</div></label>' +
-      '</div>' + (isAdm() ? '<div class="grid2 paybox" id="sfpay">' + payFields(p) + '</div>' +
-        jobBlock(p, meta, isNew) +
-        '<div class="grid2" id="sfpaid"><label class="chk"><input type="checkbox" name="lunchPaid"' + (p.lunchPaid ? ' checked' : '') + '><span>Lunch is paid<br><span class="muted tiny">On by default for Salary only.</span></span></label><label class="chk"><input type="checkbox" name="breakPaid"' + (p.breakPaid ? ' checked' : '') + '><span>Breaks are paid<br><span class="muted tiny">On by default for Salary only.</span></span></label></div>' : '') +
-      '<label class="chk"><input type="checkbox" name="canClock"' + (p.canClock ? ' checked' : '') + '><span>Clocks in and out<br><span class="muted tiny">Turn off for managers who only oversee time.</span></span></label>' +
-      (isAdm() && !(isPres && self) ? '<label class="chk" id="sfcet"><input type="checkbox" name="canEditOwnTime"' + (p.canEditOwnTime ? ' checked' : '') + '><span>Can edit their own time<br><span class="muted tiny">They can add, change or remove their own punches without manager approval. Their manager still sees every change under Time changes. Off unless you turn it on.</span></span></label>' : '') +
-      (isAdm() ? '<label class="chk" id="sfinv"><input type="checkbox" name="invoiceTool"' + ((p.workerType === 'Contractor (1099)' ? p.invoiceTool : true) ? ' checked' : '') + '><span>Invoice tool<br><span class="muted tiny">Adds an Invoices tab so this contractor can make and download PDF invoices from their hours. On by default for 1099 contractors.</span></span></label>' : '') +
+      '</div>' +
+      (p.canPhoto === false ? '' : '<div class="phbox"><div id="phprev">' + av(p.name ? p : { name: '' }, 'lg') + '</div><div class="grow"><b>Profile picture</b> <span class="muted small">(optional)</span><div class="row" style="margin-top:6px">' + PHOTO_PICK + '<button type="button" class="btn ghost sm dangertxt' + (p.photoV ? '' : ' hidden') + '" id="phrm">Remove</button></div></div></div>') +
+      '<div id="sfjobs"></div>' +
       '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(p.notes || '') + '</textarea></label>' +
       '<p class="muted tiny">Changing someone to <b>Manager</b> keeps all their hours and history. Then set <b>Reports to</b> on the people they’ll oversee. Changing a manager back to Staff moves their people up to that manager’s own manager.' + (isAdmin() ? ' Edit the department and position lists in <b>Departments & Positions</b>.' : '') + '</p>' +
       (isNew ? '<p class="muted tiny">A PIN and password are created automatically and shown once after you save.</p>' : '') + reqComment(req),
@@ -341,47 +412,27 @@ function staffForm(p, req) {
         label: isNew ? 'Create profile' : 'Save', cls: 'gold', onClick: function (btn) {
           var v = formVals($('#mdb')); if (!isNew) v.id = p.id;
           if (req) v.requestId = req.id;
-          var xj = {}; Object.keys(v).forEach(function (k) { if (k.indexOf('j_') === 0) { xj[k.slice(2)] = v[k]; delete v[k]; } });
-          if (S.jobOpen && v.workerType === 'Hourly (W-2)' && v.role !== 'admin') v.extraJob = xj;
+          readJobs(v);
+          if (v.endJobs.length && !confirm('End ' + (v.endJobs.length === 1 ? 'this job' : 'these ' + v.endJobs.length + ' jobs') + ' for ' + v.firstName + '?\n\nIf they’re on the clock in it, they’ll be clocked out now. The hours are kept.')) return;
           if (v.role === 'admin' && !isPres && !confirm('Make ' + v.firstName + ' ' + v.lastName + ' a President Admin?\n\nThey’ll have full control of everything, including Settings, pay rates, the audit log, and your own access. Only give this to someone you fully trust.')) return;
           if (isPres && !self && v.role !== 'admin' && !confirm('Take President Admin away from ' + p.name + '? Managers who report to them will move to you.')) return;
           busy(btn, true);
+          var ph = S.formPhoto;
           call('saveStaff', v).then(function (r) {
+            if (ph === undefined || ph === null) return r;
+            return sendPhoto(r.staff.id, ph).then(function () { return r; }, function (e) { toast('Saved, but the photo wasn’t: ' + e.message, true); return r; });
+          }).then(function (r) {
             STAFF_META = null;
             if (self && S.me.jobId === S.me.mainId) call('me').then(function (me) { S.me = me; });
             if (isNew) showCreds(r.staff.name, r.pin, r.password, true);
-            else { closeModal(); toast((v.extraJob ? 'Profile saved and job added' : 'Profile saved') + (r.movedReports && r.movedReports.length ? ' · ' + r.movedReports.length + ' of their people moved up to their manager' : '')); }
+            else { closeModal(); toast('Profile saved' + (r.movedReports && r.movedReports.length ? ' · ' + r.movedReports.length + ' of their people moved up to their manager' : '')); }
             if (req) viewManage(); else if (S.detail) mStaffDetail(S.detail); else mStaff();
           }).catch(function (e) { busy(btn, false); fail(e); });
         }
       }]);
+    bindJobs(p, meta, jo, startJob); bindFormPhoto(p);
   };
-  var bindForm = function () {
-    var dep = $('#sfdep'), pos = $('#sfpos'), wt = $('#sfwt'), role = $('#sfrole');
-    // 1099 options: invoice tool for any contractor; self-edit for contractor staff (the President can also give it to managers)
-    var opts = function () {
-      var c = wt && wt.value === 'Contractor (1099)', r = role ? role.value : (p && p.role);
-      if ($('#sfinv')) $('#sfinv').style.display = c ? '' : 'none';
-      if ($('#sfcet')) $('#sfcet').style.display = (isAdmin() && r === 'manager') || (c && r === 'staff') ? '' : 'none';
-      var h = wt && wt.value === 'Hourly (W-2)';
-      if ($('#sfpay')) $('#sfpay').style.display = h ? '' : 'none';
-      if ($('#sfjob')) $('#sfjob').style.display = h && r !== 'admin' ? '' : 'none';
-      $('#sfend').style.display = $('#sfsea').value === 'Seasonal' ? '' : 'none';
-      if ($('#sfrepw')) $('#sfrepw').style.display = r === 'admin' ? 'none' : '';
-    };
-    opts(); bindPay(); bindJobBlock(); $('#sfsea').onchange = opts;
-    if (role) role.onchange = function () {
-      var rep = $('#sfrep'); if (rep) rep.innerHTML = repOptions(req ? reqMeta(STAFF_META) : STAFF_META, role.value, rep.value, p && p.id);
-      if ($('#sfadm')) $('#sfadm').style.display = role.value === 'manager' ? '' : 'none';
-      opts();
-    };
-    if (dep) dep.onchange = function () { pos.innerHTML = posOptions(dep.value, ''); };
-    if (wt) wt.onchange = function () {
-      $('#sfwth').textContent = wtHelp(wt.value); opts();
-      ['lunchPaid', 'breakPaid'].forEach(function (n) { var c = $('#mdb [name=' + n + ']'); if (c) c.checked = wt.value === 'Salary (W-2)'; });
-    };
-  };
-  Promise.all([STAFF_META || call('listStaff'), POS || call('getPositions')]).then(function (r) { STAFF_META = r[0]; POS = r[1]; go(req ? reqMeta(STAFF_META) : STAFF_META); bindForm(); }).catch(fail);
+  Promise.all([STAFF_META || call('listStaff'), POS || call('getPositions')]).then(function (r) { STAFF_META = r[0]; POS = r[1]; go(req ? reqMeta(STAFF_META) : STAFF_META); }).catch(fail);
 }
 // Answering a request can be about someone on another team, so every manager is offered in "Reports to".
 function reqMeta(m) { return Object.assign({}, m, { managers: m.allManagers }); }
@@ -389,7 +440,7 @@ function reqMeta(m) { return Object.assign({}, m, { managers: m.allManagers }); 
 // Staff report to a manager (Admins are managers too) or a President Admin; managers report to the President Admin or an Admin.
 function repOptions(meta, role, cur, selfId) {
   var list = meta.managers.filter(function (m) {
-    if (m.id === selfId) return false;
+    if (selfId && pidOf(m.id) === pidOf(selfId)) return false;
     return role === 'manager' ? (m.role === 'admin' || m.adminAccess) : true;
   });
   var lab = function (m) { return m.role === 'admin' ? '👑 ' + m.name + (/president/i.test(m.name) ? '' : ' (President Admin)') : m.name + (m.adminAccess ? ' (Admin)' : ' (Manager)'); };
@@ -404,7 +455,7 @@ function depOptions(cur) {
   return '<option value="">— Choose —</option>' + deps.map(function (d) { return '<option value="' + esc(d) + '"' + (d === cur ? ' selected' : '') + '>' + esc(d) + '</option>'; }).join('');
 }
 function posOptions(dep, cur) {
-  if (!dep) return '<option value="">Choose a department first</option>';
+  if (!dep) return '<option value="">Pick department first</option>';
   var ps = ((POS || {})[dep] || []).slice();
   if (cur && ps.indexOf(cur) < 0) ps.unshift(cur);
   return '<option value="">— Choose —</option>' + ps.map(function (x) { return '<option value="' + esc(x) + '"' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
@@ -468,7 +519,7 @@ function deactivate(p) {
     [{ label: 'Cancel', cls: 'sec' }, {
       label: job ? 'End job' : 'Deactivate', cls: 'red', onClick: function (btn) {
         var v = formVals($('#mdb')); v.staffId = p.id; v.active = false; busy(btn, true);
-        call('setStatus', v).then(function (r) { closeModal(); STAFF_META = null; toast(p.name + (job ? ': job ended' : ' deactivated') + (r && r.movedReports && r.movedReports.length ? ' · ' + r.movedReports.length + ' of their people moved up to their manager' : '')); mStaffDetail(p.id); }).catch(function (e) { busy(btn, false); fail(e); });
+        call('setStatus', v).then(function (r) { closeModal(); STAFF_META = null; toast(p.name + (job ? ': job ended' : ' deactivated') + (r && r.movedReports && r.movedReports.length ? ' · ' + r.movedReports.length + ' of their people moved up to their manager' : '')); openDetail(S.detail || p.id); }).catch(function (e) { busy(btn, false); fail(e); });
       }
     }]);
 }
@@ -481,7 +532,7 @@ function reactivate(p) {
         var v = formVals($('#mdb')); v.staffId = p.id; v.active = true; busy(btn, true);
         call('setStatus', v).then(function (r) {
           if (r.credentials) showCreds(p.name, r.credentials.pin, r.credentials.password, false); else { closeModal(); toast('Reactivated'); }
-          mStaffDetail(p.id);
+          openDetail(S.detail || p.id);
         }).catch(function (e) { busy(btn, false); fail(e); });
       }
     }]);
@@ -529,16 +580,14 @@ function mExport() {
   show();
   var fillPeople = function (m) {
     var sel = $('#ep'); if (!sel) return;
-    var by = {}, inact = function (s) { return s.status !== 'Active' ? ' (inactive)' : ''; };
-    m.staff.forEach(function (s) { var k = pidOf(s.id); (by[k] = by[k] || []).push(s); });
-    var bosses = m.managers.filter(function (x) { return m.staff.some(function (s) { return s.reportsTo === x.id; }); });
+    var inact = function (s) { return s.status !== 'Active' ? ' (inactive)' : ''; };
+    var bosses = m.managers.filter(function (x) { return m.staff.some(function (s) { return s.jobs.some(function (j) { return j.reportsTo === x.id; }); }); });
     sel.innerHTML += (bosses.length > 1 ? '<optgroup label="One manager’s team">' + bosses.map(function (x) { return '<option value="mgr:' + esc(x.id) + '">' + esc(x.name) + '’s team</option>'; }).join('') + '</optgroup>' : '') +
-      '<optgroup label="One person">' + Object.keys(by).sort(function (a, b) { return by[a][0].name.localeCompare(by[b][0].name); }).map(function (k) {
-        var js = by[k];
-        if (js.length === 1) return '<option value="job:' + esc(js[0].id) + '">' + esc(js[0].name + (js[0].mainId ? ' – ' + js[0].position : '')) + inact(js[0]) + '</option>';
-        return '<option value="' + esc(k) + '">' + esc(js[0].name) + ' – all jobs</option>' + js.map(function (j) { return '<option value="job:' + esc(j.id) + '">' + esc(j.name + ' – ' + (j.position || 'main job') + ' only') + inact(j) + '</option>'; }).join('');
+      '<optgroup label="One person">' + m.staff.map(function (s) {
+        if (s.jobs.length < 2) return '<option value="job:' + esc(s.id) + '">' + esc(s.name) + inact(s) + '</option>';
+        return '<option value="' + esc(pidOf(s.id)) + '">' + esc(s.name) + ' – all jobs</option>' + s.jobs.map(function (j) { return '<option value="job:' + esc(j.id) + '">' + esc(s.name + ' – ' + j.label + ' only') + '</option>'; }).join('');
       }).join('') + '</optgroup>';
-    if (S.exportFor) { sel.value = 'job:' + S.exportFor; S.exportFor = null; }
+    if (S.exportFor) { sel.value = S.exportFor; S.exportFor = null; }
   };
   if (STAFF_META) fillPeople(STAFF_META); else call('listStaff').then(function (m) { STAFF_META = m; fillPeople(m); }).catch(function () {});
   $('#ego').onclick = function () {
