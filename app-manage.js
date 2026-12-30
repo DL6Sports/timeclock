@@ -1,20 +1,21 @@
 // ─────────── Manage ───────────
 function viewManage() {
-  var items = [['live', 'Live & Team'], ['staff', 'Staff'], ['requests', 'Fix Requests'], ['export', 'Export / Payroll']];
-  if (isAdm()) items.splice(3, 0, ['profreq', 'Profile Requests']);
+  var items = [['live', 'Live & Team'], ['export', 'Export / Payroll'], ['staff', 'Staff'], ['requests', 'Fix Requests']];
+  if (isAdm()) items.push(['profreq', 'Profile Requests']);
   if (isAdm()) items = items.concat([['locations', 'Locations'], ['positions', 'Departments & Positions'], ['links', 'Links'], ['help', 'Help']]);
   if (isAdmin()) items = items.concat([['audit', 'Audit Log'], ['data', 'Data'], ['settings', 'Settings']]);
   var PO = { audit: 1, data: 1, settings: 1 };
-  $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return (i[0] === 'audit' ? '<div class="sidelbl">President only section</div>' : '') + '<button data-m="' + i[0] + '" class="' + (PO[i[0]] ? 'po ' : '') + (S.mtab === i[0] ? 'on' : '') + '">' + i[1] + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : i[0] === 'profreq' ? '<span class="cnt hidden" id="pqc"></span>' : '') + '</button>'; }).join('') +
+  $('#view').innerHTML = '<div class="mg"><div class="side">' + items.map(function (i) { return (i[0] === 'audit' ? '<div class="sidelbl">President only section</div>' : '') + '<button data-m="' + i[0] + '" class="' + (PO[i[0]] ? 'po ' : i[0] === 'export' ? 'pay ' : '') + (S.mtab === i[0] ? 'on' : '') + '">' + (i[0] === 'export' ? ICON.pay + '<span>' + i[1] + '</span><span class="cnt hidden" id="exc"></span>' : i[1]) + (i[0] === 'requests' ? '<span class="cnt hidden" id="rqc"></span>' : i[0] === 'profreq' ? '<span class="cnt hidden" id="pqc"></span>' : '') + '</button>'; }).join('') +
     '</div><div id="mv"></div></div>';
   $$('.side button').forEach(function (b) { b.onclick = function () { S.mtab = b.dataset.m; S.detail = null; viewManage(); }; });
   call('listRequests', {}).then(function (r) { var c = $('#rqc'); if (c && r.length) { c.textContent = r.length; c.classList.remove('hidden'); } }).catch(function () {});
   if (isAdm()) call('listProfileRequests', {}).then(function (r) {
-    var n = r.filter(function (q) { return !q.isMine; }).length, c = $('#pqc'), t = $('.nav .ncnt');
+    var n = r.filter(function (q) { return !q.isMine; }).length, c = $('#pqc');
     if (c && n) { c.textContent = n; c.classList.remove('hidden'); }
     if (S.me.todo) S.me.todo.profile = n;
-    if (t) { if (n) t.textContent = n; else t.remove(); }
+    paintNavCount();
   }).catch(function () {});
+  paintNavCount();
   if (S.detail) return mStaffDetail(S.detail);
   ({ live: mLive, staff: mStaff, requests: mRequests, profreq: mProfileReq, export: mExport, locations: mLocations, positions: mPositions, links: mLinks, help: mHelp, settings: mSettings, audit: mAudit, data: mData }[S.mtab] || mLive)();
 }
@@ -38,7 +39,7 @@ function mLive() {
       var ot = t.people.filter(function (p) { return p.overtime > 0; });
       var near = t.people.filter(function (p) { return p.nearOvertime; });
       var flagged = t.people.filter(function (p) { return p.longOpen || p.weekFlags['Missing clock-out'] || p.weekFlags['Off-site']; });
-      mv(seasonBanner(t.seasonal) + '<div class="kpis" style="margin-bottom:14px">' +
+      mv(runsBanner((S.me.todo || {}).runs) + seasonBanner(t.seasonal) + '<div class="kpis" style="margin-bottom:14px">' +
         '<div class="kpi"><div class="v">' + on.length + '</div><div class="l">On the clock now</div></div>' +
         '<div class="kpi"><div class="v">' + hrs(t.people.reduce(function (a, p) { return a + p.thisWeek; }, 0)) + '</div><div class="l">Team hours this week</div></div>' +
         '<div class="kpi"><div class="v" style="color:' + (ot.length ? 'var(--red)' : 'inherit') + '">' + ot.length + '</div><div class="l">In overtime</div></div>' +
@@ -62,7 +63,7 @@ function mLive() {
             '<td>' + stateChip(p.state) + (p.onJob && p.jobCount > 1 ? '<div class="muted tiny">' + esc(p.onJob) + '</div>' : '') + '</td><td class="right b">' + hrs(p.thisWeek) + (p.allJobs ? '<div class="muted tiny" style="font-weight:500">' + hrs(p.allJobs) + ' all jobs</div>' : '') + '</td><td class="right">' + hrs(p.lastWeek) + '</td><td>' + (f.join('') || '<span class="muted tiny">—</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
         }).join('') + '</tbody></table></div></div>');
       $$('[data-id]', $('#mv')).forEach(function (el) { el.onclick = function () { openDetail(el.dataset.id); }; });
-      $('#rf').onclick = load; bindSeason($('#mv'));
+      $('#rf').onclick = load; bindSeason($('#mv')); bindRuns($('#mv'));
     }).catch(fail);
   };
   load();
@@ -103,11 +104,11 @@ function mStaffDetail(id) {
       '<div class="card"' + (p.role === 'admin' ? ' style="border:2px solid #EC1E25"' : '') + '><div class="person" style="align-items:flex-start">' + av(p, 'lg') + '<div class="grow">' +
       '<div style="font-size:20px;font-weight:800">' + esc(p.name) + ' ' + (p.status !== 'Active' ? '<span class="badge bg-r">' + (p.mainId ? 'Job ended' : 'Inactive') + '</span>' : '') + jobsBadge(d.jobs.filter(function (j) { return j.status === 'Active'; }).length) + '</div>' +
       '<div class="muted small">' + (all ? esc(d.jobs.filter(function (j) { return j.status === 'Active'; }).map(function (j) { return j.label; }).join(' · ')) : esc([p.position, p.department].filter(Boolean).join(' · '))) + '</div>' +
-      '<div class="small" style="margin-top:6px">' + [p.email ? '✉️ <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '', p.phone ? '📞 <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '', !all && d.reportsToName ? 'Reports to ' + esc(d.reportsToName) : ''].filter(Boolean).join(' &nbsp; ') + '</div>' +
+      '<div class="small" style="margin-top:6px">' + [p.email ? '✉️ <a href="mailto:' + esc(p.email) + '">' + esc(p.email) + '</a>' : '', p.personalEmail ? '✉️ <a href="mailto:' + esc(p.personalEmail) + '">' + esc(p.personalEmail) + '</a> <span class="muted tiny">(personal)</span>' : '', p.phone ? '📞 <a href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '', !all && d.reportsToName ? 'Reports to ' + esc(d.reportsToName) : ''].filter(Boolean).join(' &nbsp; ') + '</div>' +
       '<div style="margin-top:6px"><span class="badge ' + (p.role === 'admin' ? 'bg-r' : p.adminAccess ? 'bg-b' : 'bg-x') + '">' + esc(roleLabel(p)) + '</span>' +
       (all ? '' : '<span class="badge bg-x">' + esc(p.workerType) + '</span><span class="badge ' + (p.season === 'Seasonal' ? 'bg-a' : 'bg-x') + '">' + p.season + (p.plannedEnd ? ' · ends ' + fmtDate(p.plannedEnd, { weekday: undefined }) : '') + '</span>' + (p.hourlyRate ? '<span class="badge bg-x">$' + Number(p.hourlyRate).toFixed(2) + '/h · OT ' + esc(p.otRate) + '×</span>' : '') +
         (p.workerType !== 'Hourly (W-2)' ? '<span class="badge bg-b">Target ' + ((d.weeks[0] && d.weeks[0].targetHours) || 40) + 'h/week · no OT</span>' : '')) +
-      (p.pin ? '<span class="badge bg-x">PIN ' + esc(p.pin) + '</span>' : '') + (function () { var c = d.jobs.filter(function (j) { return j.canEditOwnTime && j.status === 'Active' && (all || j.id === p.id); }); return c.length ? '<span class="badge bg-r">⚠️ Can edit own time' + (all && c.length < d.jobs.length ? ': ' + esc(c.map(function (j) { return j.label; }).join(', ')) : '') + '</span>' : ''; })() + '</div>' +
+      (d.loginLink ? '<span class="badge bg-a">' + (d.loginLink === 'expired' ? 'Login link expired: use Reset login' : 'Login link sent, not used yet') + '</span>' : '') + (function () { var c = d.jobs.filter(function (j) { return j.canEditOwnTime && j.status === 'Active' && (all || j.id === p.id); }); return c.length ? '<span class="badge bg-r">⚠️ Can edit own time' + (all && c.length < d.jobs.length ? ': ' + esc(c.map(function (j) { return j.label; }).join(', ')) : '') + '</span>' : ''; })() + '</div>' +
       (p.notes ? '<div class="muted tiny" style="margin-top:6px">📝 ' + esc(p.notes) + '</div>' : '') +
       '</div><div class="right">' + stateChip(st, timerFrom(d.state)) + (all && d.state.jobLabel ? '<div class="muted tiny" style="margin-top:4px">' + esc(d.state.jobLabel) + '</div>' : '') + '</div></div>' +
       (acts.length ? '<div class="row" style="margin-top:14px">' + acts.join('') + '</div>' : '') + '</div>' +
@@ -332,10 +333,10 @@ function mProfileReq() {
     mv('<div class="card"><div class="row" style="margin-bottom:6px"><h3 class="grow" style="margin:0">Profile requests</h3><label class="chk" style="margin:0"><input type="checkbox" id="pra"' + (all ? ' checked' : '') + '><span class="small">Show resolved</span></label></div>' +
       '<p class="muted small" style="margin-top:0">Changes people asked for on their own profile. Every Admin sees these, and the first to act answers it.</p>' +
       (rows.length ? rows.map(function (q) {
-        return '<div class="shift"><div class="row" style="flex-wrap:nowrap">' + av({ id: q.staffId, name: q.staffName, photoV: q.photoV }) + '<div class="grow"><div class="b">' + esc(q.staffName) + (q.jobLabel ? ' <span class="muted small" style="font-weight:500">· ' + esc(q.jobLabel) + '</span>' : '') + '</div><div class="small"><b>' + esc(q.topic) + ':</b> ' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.resolvedBy ? ' · ' + (q.status === 'Approved' ? 'Changed' : 'Declined') + ' by ' + esc(q.resolvedBy) + (q.resolution ? ' — ' + esc(q.resolution) : '') : '') + '</div>' + (+q.disputes ? '<span class="badge bg-a">Disputed ×' + q.disputes + '</span>' : '') + '</div>' +
+        return '<div class="shift" data-rq="' + esc(q.id) + '"><div class="row" style="flex-wrap:nowrap">' + av({ id: q.staffId, name: q.staffName, photoV: q.photoV }) + '<div class="grow"><div class="b">' + esc(q.staffName) + (q.jobLabel ? ' <span class="muted small" style="font-weight:500">· ' + esc(q.jobLabel) + '</span>' : '') + '</div><div class="small"><b>' + esc(q.topic) + ':</b> ' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.resolvedBy ? ' · ' + (q.status === 'Approved' ? 'Changed' : 'Declined') + ' by ' + esc(q.resolvedBy) + (q.resolution ? ' — ' + esc(q.resolution) : '') : '') + '</div>' + (+q.disputes ? '<span class="badge bg-a">Disputed ×' + q.disputes + '</span>' : '') + '</div>' +
           (q.status !== 'Open' ? '<span class="badge ' + (q.status === 'Approved' ? 'bg-g' : 'bg-r') + '">' + (q.status === 'Approved' ? 'Changed' : 'Declined') + '</span>' : q.canChange ? '<button class="btn gold sm" data-pq="' + q.id + '">Review</button>' : '<span class="muted tiny">' + (q.isMine ? 'Yours: another Admin answers it' : 'President Admin only') + '</span>') + '</div>' + (all ? threadHtml(q) : '') + '</div>';
       }).join('') : '<div class="empty">No ' + (all ? '' : 'open ') + 'requests. 🎉</div>') + '</div>');
-    $('#pra').onchange = function () { S.preqAll = this.checked; mProfileReq(); };
+    focusOn($('#mv')); $('#pra').onchange = function () { S.preqAll = this.checked; mProfileReq(); };
     $$('[data-pq]').forEach(function (b) { b.onclick = function () { reviewProfileReq(rows.filter(function (x) { return x.id === b.dataset.pq; })[0]); }; });
   }).catch(fail);
 }
@@ -374,9 +375,9 @@ function mStaff() {
     var show = S.staffFilter || 'Active';
     var draw = function () {
       var q = ($('#sq') && $('#sq').value || '').toLowerCase();
-      var rows = r.staff.filter(function (s) { return (show === 'All' || s.status === show) && (!q || (s.name + ' ' + s.email + ' ' + s.jobs.map(function (j) { return j.department + ' ' + j.position; }).join(' ')).toLowerCase().indexOf(q) >= 0); });
+      var rows = r.staff.filter(function (s) { return (show === 'All' || s.status === show) && (!q || (s.name + ' ' + s.email + ' ' + (s.personalEmail || '') + ' ' + s.jobs.map(function (j) { return j.department + ' ' + j.position; }).join(' ')).toLowerCase().indexOf(q) >= 0); });
       $('#stbl').innerHTML = rows.length ? rows.map(function (s) {
-        return '<tr class="click" data-id="' + s.id + '"><td><div class="person">' + av(s) + '<div><div class="b pname">' + esc(s.name) + jobsBadge(s.jobs.length) + '</div><div class="muted tiny">' + esc(s.email || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div>' + s.jobs.slice(1).map(function (j) { return '<div class="muted tiny">+ ' + esc(j.label) + '</div>'; }).join('') + '</td><td>' + s.jobs.map(roleLabel).filter(function (n, i, a) { return a.indexOf(n) === i; }).map(esc).join('<br>') + '<div class="muted tiny">' + esc(s.workerType) + (s.season === 'Seasonal' ? ' · Seasonal' : '') + '</div></td><td>' + (s.jobs.map(function (j) { return j.reportsToName; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).map(esc).join('<br>') || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">' + (s.mainId ? 'Ended' : 'Inactive') + '</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
+        return '<tr class="click" data-id="' + s.id + '"><td><div class="person">' + av(s) + '<div><div class="b pname">' + esc(s.name) + jobsBadge(s.jobs.length) + '</div><div class="muted tiny">' + esc(s.email || s.personalEmail || '') + '</div></div></div></td><td>' + esc(s.department) + '<div class="muted tiny">' + esc(s.position) + '</div>' + s.jobs.slice(1).map(function (j) { return '<div class="muted tiny">+ ' + esc(j.label) + '</div>'; }).join('') + '</td><td>' + s.jobs.map(roleLabel).filter(function (n, i, a) { return a.indexOf(n) === i; }).map(esc).join('<br>') + '<div class="muted tiny">' + esc(s.workerType) + (s.season === 'Seasonal' ? ' · Seasonal' : '') + '</div></td><td>' + (s.jobs.map(function (j) { return j.reportsToName; }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).map(esc).join('<br>') || '—') + '</td><td>' + (s.status === 'Active' ? '<span class="badge bg-g">Active</span>' : '<span class="badge bg-r">' + (s.mainId ? 'Ended' : 'Inactive') + '</span>') + '</td><td class="right"><span class="chev" aria-hidden="true">›</span></td></tr>';
       }).join('') : '<tr><td colspan="6" class="empty">No one matches.</td></tr>';
       $$('#stbl [data-id]').forEach(function (el) { el.onclick = function () { openDetail(el.dataset.id); }; });
     };
@@ -401,16 +402,18 @@ function staffForm(p, req, startJob) {
       reqNote(req) + '<div class="grid2"><label class="f"><span>First name *</span><input class="in" name="firstName" value="' + esc(p.firstName || '') + '"></label>' +
       '<label class="f"><span>Last name *</span><input class="in" name="lastName" value="' + esc(p.lastName || '') + '"></label>' +
       '<label class="f"><span>Work email</span><input class="in" type="email" name="email" value="' + esc(p.email || '') + '"></label>' +
+      '<label class="f"><span>Personal email</span><input class="in" type="email" name="personalEmail" value="' + esc(p.personalEmail || '') + '"><span class="muted tiny" style="font-weight:400">Add at least one of the two. ' + (isNew ? 'Their login is sent there.' : 'Logins and notifications go to the work email, or here if there isn’t one.') + '</span></label>' +
       '<label class="f"><span>Phone</span><input class="in" type="tel" name="phone" value="' + esc(p.phone || '') + '"></label>' +
       '</div>' +
       (p.canPhoto === false ? '' : '<div class="phbox"><div id="phprev">' + av(p.name ? p : { name: '' }, 'lg') + '</div><div class="grow"><b>Profile picture</b> <span class="muted small">(optional)</span><div class="row" style="margin-top:6px">' + PHOTO_PICK + '<button type="button" class="btn ghost sm dangertxt' + (p.photoV ? '' : ' hidden') + '" id="phrm">Remove</button></div></div></div>') +
       '<div id="sfjobs"></div>' +
       '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2">' + esc(p.notes || '') + '</textarea></label>' +
       '<p class="muted tiny">Changing someone to <b>Manager</b> keeps all their hours and history. Then set <b>Reports to</b> on the people they’ll oversee. Changing a manager back to Staff moves their people up to that manager’s own manager.' + (isAdmin() ? ' Edit the department and position lists in <b>Departments & Positions</b>.' : '') + '</p>' +
-      (isNew ? '<p class="muted tiny">A PIN and password are created automatically and shown once after you save.</p>' : '') + reqComment(req),
+      (isNew ? '<div class="rmmail"><b>Their login</b><div class="muted small">When you save, they get an email with a private link to see their PIN and choose their own password. Only they see them.</div><label class="f hidden" id="lgto" style="margin:10px 0 0"><span>Email it to</span><select class="in" name="loginTo"><option value="work">Work email</option><option value="personal">Personal email</option></select></label></div>' : '') + reqComment(req),
       [{ label: 'Cancel', cls: 'sec' }, {
         label: isNew ? 'Create profile' : 'Save', cls: 'gold', onClick: function (btn) {
           var v = formVals($('#mdb')); if (!isNew) v.id = p.id;
+          if (!v.email.trim() && !v.personalEmail.trim()) { $('#mdb [name=email]').focus(); return toast('Add a work or personal email. Their login is sent there.', true); }
           if (req) v.requestId = req.id;
           readJobs(v);
           if (v.endJobs.length && !confirm('End ' + (v.endJobs.length === 1 ? 'this job' : 'these ' + v.endJobs.length + ' jobs') + ' for ' + v.firstName + '?\n\nIf they’re on the clock in it, they’ll be clocked out now. The hours are kept.')) return;
@@ -424,13 +427,14 @@ function staffForm(p, req, startJob) {
           }).then(function (r) {
             STAFF_META = null;
             if (self && S.me.jobId === S.me.mainId) call('me').then(function (me) { S.me = me; });
-            if (isNew) showCreds(r.staff.name, r.pin, r.password, true);
+            if (isNew) loginSent(r.staff.name, r, true);
             else { closeModal(); toast('Profile saved' + (r.movedReports && r.movedReports.length ? ' · ' + r.movedReports.length + ' of their people moved up to their manager' : '')); }
             if (req) viewManage(); else if (S.detail) mStaffDetail(S.detail); else mStaff();
           }).catch(function (e) { busy(btn, false); fail(e); });
         }
       }]);
     bindJobs(p, meta, jo, startJob); bindFormPhoto(p);
+    if (isNew) ['email', 'personalEmail'].forEach(function (n) { $('#mdb [name=' + n + ']').addEventListener('input', function () { $('#lgto').classList.toggle('hidden', !($('#mdb [name=email]').value.trim() && $('#mdb [name=personalEmail]').value.trim())); }); });
   };
   Promise.all([STAFF_META || call('listStaff'), POS || call('getPositions')]).then(function (r) { STAFF_META = r[0]; POS = r[1]; go(req ? reqMeta(STAFF_META) : STAFF_META); }).catch(fail);
 }
@@ -487,13 +491,22 @@ function mPositions() {
 }
 
 function appUrl() { return APP_URL; }
-function showCreds(name, pin, pw, isNew) {
-  var url = appUrl();
-  var text = 'Hi ' + name.split(' ')[0] + '! Your DL6 Time Clock login:\n' + (url ? 'Link: ' + url + '\n' : '') + 'PIN: ' + pin + '\n' + (pw ? 'Password: ' + pw + '\n' : '') + 'Save the link to your home screen so it opens like an app.';
-  modal(isNew ? 'Profile created ✅' : 'New login',
-    '<p class="muted small" style="margin-top:0">Share this with ' + esc(name) + ' now — the password can\'t be shown again (you can always reset it).</p>' +
-    '<div class="cred">Name: <b>' + esc(name) + '</b><br>PIN: <b>' + esc(pin) + '</b>' + (pw ? '<br>Password: <b>' + esc(pw) + '</b>' : '') + '</div>',
-    [{ label: 'Copy message', cls: 'sec', onClick: function (b) { copyText(text); b.textContent = 'Copied ✓'; } }, { label: 'Done', cls: 'gold' }]);
+/** After a login was made or reset. The PIN and password are only in the email. */
+function loginSent(name, r, isNew) {
+  var ok = !!r.emailedTo;
+  modal(!ok ? 'Profile created, login not sent' : isNew ? 'Profile created ✅' : 'Link sent ✅',
+    ok ? '<p style="margin:0 0 8px">A login link was emailed to <b style="overflow-wrap:anywhere">' + esc(r.emailedTo) + '</b>.</p><p class="muted small" style="margin:0">' + esc(name.split(' ')[0]) + ' opens it to finish setting up their login. It works once, for 7 days. If it doesn’t show up in a few minutes, have them check spam, or check the address and use <b>Reset login</b>.</p>' + mailNote()
+      : '<p style="margin:0 0 8px">' + esc(r.emailError || '') + '</p><p class="muted small" style="margin:0">' + esc(name) + '’s profile is saved. Fix the email in <b>Edit profile</b>, then use <b>Reset login</b> to send it.</p>',
+    [{ label: 'Done', cls: 'gold' }]);
+}
+function mailNote() { return ''; }
+/** Where a login goes. Asks only when they have both a work and a personal email. */
+function loginToField(p) {
+  return p.email && p.personalEmail ? '<label class="f"><span>Email it to</span><select class="in" name="loginTo"><option value="work">Work: ' + esc(p.email) + '</option><option value="personal">Personal: ' + esc(p.personalEmail) + '</option></select></label>'
+    : '<p class="small" style="margin:0 0 10px">The link goes to <b style="overflow-wrap:anywhere">' + esc(p.email || p.personalEmail) + '</b>.</p>';
+}
+function needEmailFirst(p) {
+  modal('Add an email first', '<p style="margin:0">' + esc(p.name) + ' has no email yet. Logins are sent to the person’s work or personal email, so add one in their profile and try again.</p>', [{ label: 'Close', cls: 'sec' }, { label: 'Edit profile', cls: 'gold', onClick: function () { closeModal(); $('#edp') && $('#edp').click(); } }]);
 }
 function copyText(t) {
   try { navigator.clipboard.writeText(t).catch(function () { fallbackCopy(t); }); } catch (e) { fallbackCopy(t); }
@@ -501,12 +514,13 @@ function copyText(t) {
 function fallbackCopy(t) { var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} a.remove(); }
 
 function resetLogin(p) {
-  modal('Reset login for ' + p.name, '<p class="muted small" style="margin-top:0">This signs them out everywhere and creates new credentials.</p>' +
-    '<label class="f"><span>What to reset</span><select class="in" name="which"><option value="password">Password only (keep PIN ' + esc(p.pin || '') + ')</option><option value="pin">PIN only</option><option value="both">PIN and password</option></select></label>',
+  if (!p.email && !p.personalEmail) return needEmailFirst(p);
+  modal('Reset login for ' + p.name, '<p class="muted small" style="margin-top:0">This signs them out everywhere and stops the old one now. They get a private link by email to see their new PIN or choose a new password.</p>' +
+    '<label class="f"><span>What to reset</span><select class="in" name="which"><option value="password">Password only</option><option value="pin">PIN only</option><option value="both">PIN and password</option></select></label>' + loginToField(p),
     [{ label: 'Cancel', cls: 'sec' }, {
-      label: 'Reset', cls: 'gold', onClick: function (btn) {
+      label: 'Reset and send link', cls: 'gold', onClick: function (btn) {
         busy(btn, true);
-        call('resetCredentials', { staffId: p.id, which: formVals($('#mdb')).which }).then(function (r) { showCreds(p.name, r.pin, r.password, false); }).catch(function (e) { busy(btn, false); fail(e); });
+        var v = formVals($('#mdb')); call('resetCredentials', { staffId: p.id, which: v.which, loginTo: v.loginTo }).then(function (r) { loginSent(p.name, r, false); }).catch(function (e) { busy(btn, false); fail(e); });
       }
     }]);
 }
@@ -524,14 +538,15 @@ function deactivate(p) {
     }]);
 }
 function reactivate(p) {
+  if (!p.mainId && !p.email && !p.personalEmail) return needEmailFirst(p);
   modal((p.mainId ? 'Restart this job for ' : 'Reactivate ') + p.name, '<label class="f"><span>Reason</span><select class="in" name="reason"><option>Returning for new season</option><option>Rehired</option><option>Back from leave</option><option>Other</option></select></label>' +
     '<label class="f"><span>Notes</span><textarea class="in" name="notes" rows="2"></textarea></label>' +
-    (p.mainId ? '' : '<label class="chk"><input type="checkbox" name="newCredentials" checked><span>Issue a new PIN and password</span></label>'),
+    (p.mainId ? '' : '<label class="chk"><input type="checkbox" name="newCredentials" checked><span>Email them a link to set up a new login</span></label>' + loginToField(p)),
     [{ label: 'Cancel', cls: 'sec' }, {
       label: 'Reactivate', cls: 'gold', onClick: function (btn) {
         var v = formVals($('#mdb')); v.staffId = p.id; v.active = true; busy(btn, true);
         call('setStatus', v).then(function (r) {
-          if (r.credentials) showCreds(p.name, r.credentials.pin, r.credentials.password, false); else { closeModal(); toast('Reactivated'); }
+          if (r.emailedTo) loginSent(p.name, r, false); else { closeModal(); toast('Reactivated'); }
           openDetail(S.detail || p.id);
         }).catch(function (e) { busy(btn, false); fail(e); });
       }
@@ -545,10 +560,10 @@ function mRequests() {
   call('listRequests', { all: all }).then(function (rows) {
     mv('<div class="card"><div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">Fix requests</h3><label class="chk" style="margin:0"><input type="checkbox" id="ra"' + (all ? ' checked' : '') + '><span class="small">Show resolved</span></label></div>' +
       (rows.length ? rows.map(function (q) {
-        return '<div class="shift"><div class="row"><div class="grow"><div class="b">' + esc(q.staffName) + '</div><div class="small">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.punchType ? ' · wants ' + TYPE[q.punchType] : '') + (q.requestedTime ? ' at ' + esc(q.requestedTime.replace('T', ' ')) : '') + (q.resolvedBy ? ' · ' + esc(q.status) + ' by ' + esc(q.resolvedBy) + (q.resolution ? ' — ' + esc(q.resolution) : '') : '') + '</div>' + (+q.disputes ? '<span class="badge bg-a">Disputed ×' + q.disputes + '</span>' : '') + '</div>' +
+        return '<div class="shift" data-rq="' + esc(q.id) + '"><div class="row"><div class="grow"><div class="b">' + esc(q.staffName) + '</div><div class="small">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + (q.punchType ? ' · wants ' + TYPE[q.punchType] : '') + (q.requestedTime ? ' at ' + esc(q.requestedTime.replace('T', ' ')) : '') + (q.resolvedBy ? ' · ' + esc(q.status) + ' by ' + esc(q.resolvedBy) + (q.resolution ? ' — ' + esc(q.resolution) : '') : '') + '</div>' + (+q.disputes ? '<span class="badge bg-a">Disputed ×' + q.disputes + '</span>' : '') + '</div>' +
           (q.status === 'Open' ? '<button class="btn gold sm" data-ok="' + q.id + '">Review</button>' : '<span class="badge ' + (q.status === 'Approved' ? 'bg-g' : 'bg-r') + '">' + q.status + '</span>') + '</div>' + (all ? threadHtml(q) : '') + '</div>';
       }).join('') : '<div class="empty">No ' + (all ? '' : 'open ') + 'requests. 🎉</div>') + '</div>');
-    $('#ra').onchange = function () { S.reqAll = this.checked; mRequests(); };
+    focusOn($('#mv')); $('#ra').onchange = function () { S.reqAll = this.checked; mRequests(); };
     $$('[data-ok]').forEach(function (b) {
       b.onclick = function () {
         var q = rows.filter(function (x) { return x.id === b.dataset.ok; })[0];
@@ -566,41 +581,271 @@ function mRequests() {
   }).catch(fail);
 }
 
-// ─────────── Export ───────────
-function mExport() {
-  mv('<div class="card narrow" style="margin:0"><h3>Export hours</h3><p class="muted small" style="margin-top:0">Downloads a CSV file that opens in Excel or Google Sheets. Someone with more than one job gets a separate line for each job.</p>' +
-    rangePicker('er', 'last') +
-    '<label class="f"><span>Report</span><select class="in" id="ek"><option value="payroll">Payroll summary — one row per job per week (regular / OT)</option><option value="shifts">Shift detail — one row per shift</option><option value="punches">Raw punches — every punch with location</option></select></label>' +
-    '<label class="f"><span>Who</span><select class="in" id="ep"><option value="">Everyone ' + (isAdmin() ? 'in the system' : 'I oversee') + '</option></select></label>' +
-    '<label class="chk"><input type="checkbox" id="ei"><span>Include inactive staff</span></label>' +
-    '<div class="row"><span class="muted small grow" id="erng"></span><button class="btn gold" id="ego">Download CSV</button></div></div>');
-  var rng = rangeFor('last');
-  var show = function () { $('#erng').textContent = fmtDate(rng[0]) + ' → ' + fmtDate(rng[1]); };
-  bindRange('er', function (f, t) { rng = [f, t]; show(); });
-  show();
-  var fillPeople = function (m) {
-    var sel = $('#ep'); if (!sel) return;
-    var inact = function (s) { return s.status !== 'Active' ? ' (inactive)' : ''; };
-    var bosses = m.managers.filter(function (x) { return m.staff.some(function (s) { return s.jobs.some(function (j) { return j.reportsTo === x.id; }); }); });
-    sel.innerHTML += (bosses.length > 1 ? '<optgroup label="One manager’s team">' + bosses.map(function (x) { return '<option value="mgr:' + esc(x.id) + '">' + esc(x.name) + '’s team</option>'; }).join('') + '</optgroup>' : '') +
-      '<optgroup label="One person">' + m.staff.map(function (s) {
-        if (s.jobs.length < 2) return '<option value="job:' + esc(s.id) + '">' + esc(s.name) + inact(s) + '</option>';
-        return '<option value="' + esc(pidOf(s.id)) + '">' + esc(s.name) + ' – all jobs</option>' + s.jobs.map(function (j) { return '<option value="job:' + esc(j.id) + '">' + esc(s.name + ' – ' + j.label + ' only') + '</option>'; }).join('');
-      }).join('') + '</optgroup>';
-    if (S.exportFor) { sel.value = S.exportFor; S.exportFor = null; }
+// ─────────── Export / Payroll ───────────
+var FREQ = { weekly: 'Every week', biweekly: 'Every 2 weeks', half1: 'Twice a month (1st and 16th)', half15: 'Twice a month (15th and last day)', monthly: 'Every month', once: 'Just once' };
+var PERIOD = { week: 'The week before', '2weeks': 'The 2 weeks before', half: 'The half month before', month: 'The month before', 'this': 'The same week' };
+var FREQ_PERIOD = { weekly: 'week', biweekly: '2weeks', half1: 'half', half15: 'half', monthly: 'month', once: 'week' };
+function everyone() { return 'Everyone ' + (isAdmin() ? 'in the system' : 'I oversee'); }
+/** The "Who" part of a report or reminder: everyone, a group, or any number of people and jobs ticked by hand. */
+function whoPicker(host, meta, start, showInactive) {
+  var w = Object.assign({ mode: 'all' }, start), ppl = {}, jobs = {}, q = '';
+  (w.people || []).forEach(function (x) { ppl[x] = 1; }); (w.jobs || []).forEach(function (x) { jobs[x] = 1; });
+  var staff = meta.staff, types = meta.workerTypes.filter(function (t) { return staff.some(function (s) { return s.jobs.some(function (j) { return j.workerType === t; }); }); });
+  var bosses = meta.managers.filter(function (x) { return staff.some(function (s) { return s.jobs.some(function (j) { return j.reportsTo === x.id; }); }); });
+  var op = function (v, l) { return '<option value="' + esc(v) + '"' + (v === w.mode + (w.value ? ':' + w.value : '') ? ' selected' : '') + '>' + esc(l) + '</option>'; };
+  host.innerHTML = '<label class="f"><span>Who</span><select class="in wpsel">' + op('all', everyone()) + op('pick', 'Choose people…') +
+    (types.length > 1 ? '<optgroup label="Everyone of one worker type">' + types.map(function (t) { return op('type:' + t, 'All ' + t); }).join('') + '</optgroup>' : '') +
+    (bosses.length > 1 ? '<optgroup label="One manager’s team">' + bosses.map(function (x) { return op('mgr:' + x.id, x.name + '’s team'); }).join('') + '</optgroup>' : '') + '</select></label>' +
+    '<div class="wpick hidden"><div class="wptop"><input class="in wpq" type="search" placeholder="Search name, job or department…" aria-label="Search people"><div class="row" style="margin-top:6px"><b class="small grow wpn"></b><button type="button" class="linkbtn" data-w="add">Select all shown</button><button type="button" class="linkbtn" data-w="clr">Clear</button></div></div><div class="wplist"></div></div>';
+  var sel = $('.wpsel', host), box = $('.wpick', host), full = function (s) { return !!ppl[pidOf(s.id)]; };
+  var inact = function (s) { return s.status !== 'Active'; };
+  var shown = function () {
+    return staff.filter(function (s) {
+      if (inact(s) && !showInactive() && !full(s) && !s.jobs.some(function (j) { return jobs[j.id]; })) return false;
+      return !q || (s.name + ' ' + s.jobs.map(function (j) { return j.label + ' ' + j.department + ' ' + j.workerType; }).join(' ')).toLowerCase().indexOf(q) >= 0;
+    });
   };
-  if (STAFF_META) fillPeople(STAFF_META); else call('listStaff').then(function (m) { STAFF_META = m; fillPeople(m); }).catch(function () {});
-  $('#ego').onclick = function () {
-    var b = this; busy(b, true);
-    var who = $('#ep').value;
-    call('exportData', { from: rng[0], to: rng[1], kind: $('#ek').value, includeInactive: $('#ei').checked || (!!who && who.indexOf('mgr:') !== 0),
-      staffIds: !who || who.indexOf('mgr:') === 0 ? [] : [who.replace('job:', '')], oneJob: who.indexOf('job:') === 0, managerId: who.indexOf('mgr:') === 0 ? who.slice(4) : '' }).then(function (r) {
-      busy(b, false);
-      if (!r.rows.length) return toast('No hours in that range', true);
-      if (who) r.filename = r.filename.replace('.csv', '-' + $('#ep').selectedOptions[0].textContent.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.csv');
-      downloadCsv(r.filename, r.headers, r.rows);
+  var count = function () { return staff.filter(function (s) { return full(s) || s.jobs.some(function (j) { return jobs[j.id]; }); }); };
+  var paint = function () {
+    var n = count().length; $('.wpn', host).textContent = n ? n + (n === 1 ? ' person' : ' people') + ' selected' : 'No one selected yet';
+    $$('.wplist input', host).forEach(function (c) {
+      if (c.dataset.p) { var s = staff.filter(function (x) { return x.id === c.dataset.p; })[0], some = s.jobs.filter(function (j) { return jobs[j.id]; }).length; c.checked = full(s); c.indeterminate = !full(s) && some > 0; }
+      else c.checked = !!jobs[c.dataset.j] || !!ppl[pidOf(c.dataset.j)];
+    });
+  };
+  var list = function () {
+    var rows = shown();
+    $('.wplist', host).innerHTML = rows.map(function (s) {
+      var many = s.jobs.length > 1;
+      return '<label class="wprow"><input type="checkbox" data-p="' + esc(s.id) + '">' + av(s) + '<span class="grow"><b>' + esc(s.name) + '</b>' + (inact(s) ? ' <span class="badge bg-r">Inactive</span>' : jobsBadge(s.jobs.length)) + '<br><span class="muted tiny">' + esc(many ? 'Tick for all ' + s.jobs.length + ' jobs, or pick below' : [s.position, s.workerType].filter(Boolean).join(' · ')) + '</span></span></label>' +
+        (many ? s.jobs.map(function (j) { return '<label class="wprow sub"><input type="checkbox" data-j="' + esc(j.id) + '"><span class="grow">' + esc(j.label) + ' <span class="muted tiny">· ' + esc(j.workerType) + '</span></span></label>'; }).join('') : '');
+    }).join('') || '<div class="empty">No one matches.</div>';
+    $$('.wplist input', host).forEach(function (c) {
+      c.onchange = function () {
+        var s = staff.filter(function (x) { return c.dataset.p ? x.id === c.dataset.p : x.jobs.some(function (j) { return j.id === c.dataset.j; }); })[0], pid = pidOf(s.id);
+        if (c.dataset.p) { s.jobs.forEach(function (j) { delete jobs[j.id]; }); if (c.checked) ppl[pid] = 1; else delete ppl[pid]; }
+        else {
+          if (ppl[pid]) { delete ppl[pid]; s.jobs.forEach(function (j) { jobs[j.id] = 1; }); }
+          if (c.checked) jobs[c.dataset.j] = 1; else delete jobs[c.dataset.j];
+          if (s.jobs.every(function (j) { return jobs[j.id]; })) { s.jobs.forEach(function (j) { delete jobs[j.id]; }); ppl[pid] = 1; }
+        }
+        paint();
+      };
+    });
+    paint();
+  };
+  var mode = function () { box.classList.toggle('hidden', sel.value !== 'pick'); if (sel.value === 'pick') list(); };
+  sel.onchange = mode; $('.wpq', host).oninput = function () { q = this.value.trim().toLowerCase(); list(); };
+  $('[data-w=add]', host).onclick = function () { shown().forEach(function (s) { s.jobs.forEach(function (j) { delete jobs[j.id]; }); ppl[pidOf(s.id)] = 1; }); paint(); };
+  $('[data-w=clr]', host).onclick = function () { ppl = {}; jobs = {}; list(); };
+  mode();
+  return {
+    refresh: function () { if (sel.value === 'pick') list(); },
+    get: function () {
+      var v = sel.value, i = v.indexOf(':');
+      if (v !== 'pick') return { mode: i < 0 ? v : v.slice(0, i), value: i < 0 ? undefined : v.slice(i + 1), label: sel.selectedOptions[0].textContent };
+      var c = count(); if (!c.length) { toast('Choose at least one person', true); return null; }
+      var nm = c.map(function (s) { var js = full(s) ? [] : s.jobs.filter(function (j) { return jobs[j.id]; }); return s.name + (js.length ? ' (' + js.map(function (j) { return j.label; }).join(', ') + ')' : ''); });
+      return { mode: 'pick', people: Object.keys(ppl), jobs: Object.keys(jobs), label: nm.length < 3 ? nm.join(' and ') : nm.length + ' people' };
+    }
+  };
+}
+function mExport() {
+  mv('<div class="loading"><span class="spin"></span></div>');
+  Promise.all([call('listReminders'), STAFF_META || call('listStaff')]).then(function (r) {
+    STAFF_META = r[1]; if (S.mtab !== 'export' || S.detail || !$('#mv')) return;
+    setRuns(r[0]); exportPage(r[0], r[1]);
+  }).catch(fail);
+}
+function exportPage(runs, meta) {
+  var cur = S.openRun ? runs.filter(function (x) { return x.id === S.openRun; })[0] : null, who = cur ? cur.who : null; S.openRun = null;
+  if (S.exportFor) { var jb = S.exportFor.indexOf('job:') === 0; who = { mode: 'pick', people: jb ? [] : [S.exportFor], jobs: jb ? [S.exportFor.slice(4)] : [] }; if (jb) { var one = meta.staff.filter(function (s) { return s.jobs.length === 1 && s.jobs[0].id === who.jobs[0]; })[0]; if (one) who = { mode: 'pick', people: [pidOf(one.id)], jobs: [] }; } S.exportFor = null; }
+  mv('<div class="exwrap"><div class="card"><div class="row"><div class="grow"><h3 style="margin:0">Payroll reminders</h3><div class="muted small">Only you see yours. The app shows them when it’s time.</div></div><button class="btn sm paybtn" id="rmnew">+ Add reminder</button></div><div id="rml" style="margin-top:10px"></div></div>' +
+    '<div class="card" id="excard"><h3>Export hours</h3><div id="runon"></div><p class="muted small" style="margin-top:0"><b>Excel</b> has everything in one file: payroll summary, shifts and punches with locations, each on its own tab. <b>CSV</b> is one plain report, for importing into a payroll system. Someone with more than one job gets a separate line for each job.</p>' +
+    '<label class="f" style="margin-bottom:6px"><span>Dates</span></label>' + rangePicker('er', 'last') + '<div class="muted small" id="erng" style="margin:-4px 0 14px"></div>' +
+    '<div id="ewho"></div><label class="chk"><input type="checkbox" id="ei"' + (cur && cur.includeInactive ? ' checked' : '') + '><span>Include inactive staff<br><span class="muted tiny">People who no longer work here. Also shows them in “Choose people”.</span></span></label>' +
+    '<label class="f"><span>Report <span class="muted" style="font-weight:400">— for CSV only; Excel includes all three</span></span><select class="in" id="ek"><option value="payroll">Payroll summary — one row per job per week (regular / OT)</option><option value="shifts">Shift detail — one row per shift</option><option value="punches">Raw punches — every punch with location</option></select></label>' +
+    '<div id="exskip"></div><div class="row"><button class="btn gold" id="exl">Download Excel</button><button class="btn sec" id="ego">Download CSV</button></div></div></div>');
+  // ── reminders ──
+  var after = function (list) { setRuns(list); runs = list; reminders(); };
+  var reminders = function () {
+    $('#rml').innerHTML = runs.length ? runs.map(function (x) {
+      return '<div class="rmrow"><div class="grow"><b>' + esc(x.name) + '</b> <span class="badge ' + (x.days < 0 ? 'bg-r' : x.due ? 'bg-a' : 'bg-x') + '">' + (x.due ? runWhen(x).replace(/^./, function (c) { return c.toUpperCase(); }) : 'Next: ' + fmtDate(x.dueDate)) + '</span><div class="muted small">' + esc([FREQ[x.freq], (x.who || {}).label].filter(Boolean).join(' · ')) + '<br>Hours for ' + spanText(runRange(x.period, x.dueDate)) + (x.emailOn ? '<br>✉️ Email to ' + esc(x.emailTo) : '') + '</div></div>' +
+        '<div class="rmb"><button class="btn sm ' + (x.due ? 'paybtn' : 'sec') + '" data-ro="' + esc(x.id) + '">Open report</button><button class="btn sec sm" data-re="' + esc(x.id) + '">Edit</button></div></div>';
+    }).join('') : '<div class="hint" style="margin:0">' + ICON.pay + '<span>Set one up for each time you run payroll, like “Hourly staff, every Monday”. You choose the day, the people and the dates.</span></div>';
+    var by = function (id) { return runs.filter(function (x) { return x.id === id; })[0]; };
+    $$('[data-ro]').forEach(function (b) { b.onclick = function () { S.openRun = b.dataset.ro; exportPage(runs, meta); var c = $('#excard'); window.scrollTo(0, c.getBoundingClientRect().top + window.pageYOffset - 130); }; });
+    $$('[data-re]').forEach(function (b) { b.onclick = function () { reminderForm(by(b.dataset.re), meta, function (l) { after(l); if (cur && !by(cur.id)) loaded(false); }); }; });
+  };
+  $('#rmnew').onclick = function () { reminderForm(null, meta, after); };
+  reminders();
+  // ── what to export ──
+  var rng = cur ? runRange(cur.period, cur.dueDate) : rangeFor('last'), skip = function () { $('#exskip').innerHTML = ''; };
+  var show = function () { $('#erng').textContent = fmtDate(rng[0]) + ' → ' + fmtDate(rng[1]); skip(); };
+  bindRange('er', function (f, t) { rng = [f, t]; show(); });
+  ['#erf', '#ert'].forEach(function (x) { $(x).onchange = function () { var f = $('#erf').value, t = $('#ert').value; if (f && t) { rng = [f, t]; show(); } }; }); $('#ergo').classList.add('hidden');
+  $('#er').addEventListener('change', function () { if (this.value === 'custom') $('#erf').onchange(); });
+  if (cur) { var same = ['last', 'this'].filter(function (k) { return rangeFor(k).join() === rng.join(); })[0]; $('#er').value = same || 'custom'; if (!same) { $('#erc').classList.remove('hidden'); $('#erf').value = rng[0]; $('#ert').value = rng[1]; } }
+  show();
+  var pick = whoPicker($('#ewho'), meta, who, function () { return $('#ei').checked; });
+  $('#ei').onchange = function () { pick.refresh(); skip(); };
+  $('#ewho').addEventListener('change', skip);
+  var loaded = function (got) {
+    if (!cur) return;
+    if (got === false) { cur = null; $('#runon').innerHTML = ''; return; }
+    $('#runon').innerHTML = '<div class="runon"><div class="row"><div class="grow"><b>' + esc(cur.name) + '</b> <span class="muted small">· ' + runWhen(cur) + '</span><div class="small">' + (got ? 'Downloaded. If everything looks right, mark this one done.' : 'The dates and people are filled in. Check them, then download.') + '</div></div><button class="btn sm ' + (got ? 'paybtn' : 'sec') + '" id="rmdone">Mark as done</button></div></div>';
+    $('#rmdone').onclick = function () {
+      var b = this, nm = cur.name, id = cur.id; busy(b, true);
+      call('reminderDone', { id: cur.id, dueDate: cur.dueDate }).then(function (l) { after(l); loaded(false); var n = l.filter(function (x) { return x.id === id; })[0]; toast(nm + ' is done' + (n ? '. Next one: ' + fmtDate(n.dueDate) : '')); }).catch(function (e) { busy(b, false); fail(e); });
+    };
+  };
+  loaded();
+  var get = function (kind, w) { return call('exportData', { from: rng[0], to: rng[1], kind: kind, includeInactive: $('#ei').checked, who: w }); };
+  var named = function (f, w) { return w.mode === 'all' ? f : f.replace(/(\.\w+)$/, '-' + w.label.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) + '$1'); };
+  /** Someone who left during these dates may still be owed hours, so say so instead of leaving them out quietly. */
+  var left = function (names) {
+    if (!names || !names.length || !$('#exskip')) return;
+    $('#exskip').innerHTML = '<div class="hint" style="background:var(--amber-bg);color:var(--amber)"><span>⚠️</span><span><b>Not in this file:</b> ' + esc(names.slice(0, 5).join(', ')) + (names.length > 5 ? ' and ' + (names.length - 5) + ' more' : '') + ' worked in these dates but ' + (names.length === 1 ? 'is' : 'are') + ' inactive now. Tick <b>Include inactive staff</b> and download again to add them.</span></div>';
+  };
+  $('#exl').onclick = function () {
+    var b = this, w = pick.get(), from = rng[0], to = rng[1]; if (!w) return; busy(b, true);
+    Promise.all([get('payroll', w), get('shifts', w), get('punches', w), loadScript('vendor/jszip.min.js?v=' + BUILD)]).then(function (r) {
+      if (!r[0].rows.length && !r[1].rows.length && !r[2].rows.length) { busy(b, false); left(r[0].skipped); return toast('No hours in that range', true); }
+      return hoursWorkbook(r[0], r[1], r[2], { from: from, to: to, who: w.label }).then(function (blob) { busy(b, false); saveBlob(named('DL6-hours-' + from + '-to-' + to + '.xlsx', w), blob); left(r[0].skipped); loaded(true); });
     }).catch(function (e) { busy(b, false); fail(e); });
   };
+  $('#ego').onclick = function () {
+    var b = this, w = pick.get(); if (!w) return; busy(b, true);
+    get($('#ek').value, w).then(function (r) {
+      busy(b, false); left(r.skipped);
+      if (!r.rows.length) return toast('No hours in that range', true);
+      downloadCsv(named(r.filename, w), r.headers, r.rows); loaded(true);
+    }).catch(function (e) { busy(b, false); fail(e); });
+  };
+}
+/** Shows the real email on top of the form, so nothing typed so far is lost. */
+function mailExample(r, q) {
+  var o = document.createElement('div'); o.className = 'ov'; o.id = 'ov2';
+  o.innerHTML = '<div class="md" style="max-width:640px"><h2>Example email</h2><div class="exmail"><div class="small" style="padding:10px 14px;border-bottom:1px solid var(--line)"><div><span class="muted">From</span> <b>DL6 Time Clock</b> &lt;noreply@dl6sports.com&gt;</div><div><span class="muted">To</span> ' + esc(r.to || 'the email you type') + '</div><div><span class="muted">Subject</span> <b>' + esc(r.subject) + '</b></div></div><div id="exbody"></div></div><div class="mdft"><button class="btn sec" id="exsend">Send me this example</button><button class="btn" id="exclose">Close</button></div></div>';
+  document.body.appendChild(o);
+  var root = $('#exbody').attachShadow({ mode: 'open' }); root.innerHTML = r.html; Array.prototype.forEach.call(root.querySelectorAll('a'), function (a) { a.removeAttribute('href'); });
+  $('#exclose').onclick = function () { o.remove(); }; o.onclick = function (e) { if (e.target === o) o.remove(); };
+  $('#exsend').onclick = function () { var b = this; if (!q.emailTo.trim()) return toast('Type the email first', true); busy(b, true); call('reminderEmail', Object.assign({ send: true }, q)).then(function (r) { busy(b, false); toast('Example sent to ' + r.to); }).catch(function (e) { busy(b, false); fail(e); }); };
+}
+/** Add or change one payroll reminder. */
+function reminderForm(x, meta, done) {
+  var isNew = !x; x = x || { name: '', freq: 'weekly', period: 'week', lead: 0, dueDate: addDays(weekStartYmd(), 7), who: { mode: 'all' } };
+  var pf = S.me.profile, mail = pf.email || pf.personalEmail || '';
+  var opt = function (o, v) { return Object.keys(o).map(function (k) { return '<option value="' + k + '"' + (String(v) === k ? ' selected' : '') + '>' + esc(o[k]) + '</option>'; }).join(''); };
+  modal(isNew ? 'Add a payroll reminder' : 'Edit reminder', '<label class="f"><span>Name</span><input class="in" name="name" maxlength="60" value="' + esc(x.name) + '" placeholder="e.g. Hourly staff payroll"></label>' +
+    '<div class="grid2"><label class="f"><span>How often</span><select class="in" name="freq">' + opt(FREQ, x.freq) + '</select></label>' +
+    '<label class="f"><span>' + (isNew ? 'First' : 'Next') + ' payroll date</span><input class="in" type="date" name="dueDate" value="' + esc(x.dueDate) + '"></label>' +
+    '<label class="f"><span>Show the reminder</span><select class="in" name="lead">' + opt({ 0: 'On that day', 1: '1 day before', 2: '2 days before', 3: '3 days before', 7: '1 week before' }, x.lead) + '</select></label>' +
+    '<label class="f"><span>Hours to include</span><select class="in" name="period">' + opt(PERIOD, x.period) + '</select></label></div>' +
+    '<div class="hint" id="rmpv" aria-live="polite"></div><div id="rmwho"></div>' +
+    '<label class="chk"><input type="checkbox" name="includeInactive"' + (x.includeInactive ? ' checked' : '') + '><span>Include inactive staff<br><span class="muted tiny">People who no longer work here.</span></span></label>' +
+    '<p class="muted tiny" id="rmnote"></p>' +
+    '<div class="rmmail"><label class="chk" style="margin:0"><input type="checkbox" name="emailOn"' + (x.emailOn ? ' checked' : '') + '><span><b>Send an email too</b><br><span class="muted tiny">Goes out around 7 AM on the day the reminder shows, and again on the payroll date if it isn’t marked done.</span></span></label>' +
+    '<div id="rmmb" class="hidden" style="margin-top:12px"><label class="f" style="margin-bottom:6px"><span>Send it to</span><input class="in" type="email" name="emailTo" autocomplete="email" value="' + esc(x.emailTo || mail) + '" placeholder="name@example.com"></label><div class="muted tiny" id="rmmh" style="margin-bottom:10px"></div><button type="button" class="btn sec sm" id="rmex">See an example</button></div></div>' + (isNew ? '' : '<button type="button" class="btn ghost sm" id="rmdel" style="color:var(--red);padding-left:0">Delete this reminder</button>'),
+    [{ label: 'Cancel', cls: 'sec' }, { label: isNew ? 'Add reminder' : 'Save', cls: 'gold', onClick: function (b) {
+      var v = formVals($('#mdb')), w = pick.get(); if (!w) return;
+      if (!v.name.trim()) return toast('Give the reminder a name', true);
+      if (!v.dueDate) return toast('Choose a date', true);
+      if (v.emailOn && !v.emailTo.trim()) return toast('Type the email to send it to, or untick “Send an email too”', true);
+      busy(b, true); call('saveReminder', { id: x.id, name: v.name, freq: v.freq, dueDate: v.dueDate, lead: v.lead, period: v.period, includeInactive: v.includeInactive, emailOn: v.emailOn, emailTo: v.emailTo, who: w }).then(function (l) { closeModal(); toast(isNew ? 'Reminder added' : 'Reminder saved'); done(l); }).catch(function (e) { busy(b, false); fail(e); });
+    } }]);
+  var g = function (n) { return $('#mdb [name=' + n + ']'); };
+  var pick = whoPicker($('#rmwho'), meta, x.who, function () { return g('includeInactive').checked; });
+  var pv = function () {
+    var due = g('dueDate').value; if (!due) { $('#rmpv').textContent = 'Choose a date.'; return; }
+    due = firstRun(g('freq').value, due); var a = runRange(g('period').value, due), sh = addDays(due, -g('lead').value);
+    $('#rmpv').innerHTML = ICON.pay + '<span><b>' + (isNew ? 'First' : 'Next') + ' one: ' + fmtDate(due) + '</b>, with hours for <b>' + spanText(a) + '</b>.' + (sh !== due ? ' You’ll see it from ' + fmtDate(sh) + '.' : '') + '</span>';
+  };
+  var note = function () { $('#rmnote').textContent = $('#rmwho .wpsel').value === 'pick' ? 'Only the people you tick are included. New hires aren’t added by themselves.' : 'New hires in this group are included automatically.'; };
+  g('freq').onchange = function () { g('period').value = FREQ_PERIOD[this.value]; pv(); };
+  ['dueDate', 'lead', 'period'].forEach(function (n) { g(n).onchange = pv; });
+  g('includeInactive').onchange = function () { pick.refresh(); }; $('#rmwho .wpsel').addEventListener('change', note); note(); pv();
+  var em = function () { $('#rmmb').classList.toggle('hidden', !g('emailOn').checked); }, eh = function () { var t = g('emailTo').value.trim(); $('#rmmh').textContent = !t ? 'Type the email you want it sent to.' : t === pf.email ? 'Your work email. You can change it.' : t === pf.personalEmail ? 'Your personal email. You can change it.' : ''; };
+  g('emailOn').onchange = em; g('emailTo').oninput = eh; em(); eh();
+  $('#rmex').onclick = function () {
+    var b = this, v = formVals($('#mdb')), s = $('#rmwho .wpsel'); busy(b, true);
+    var q = { name: v.name, freq: v.freq, dueDate: v.dueDate, lead: v.lead, period: v.period, emailTo: v.emailTo, who: { label: s.value === 'pick' ? $('#rmwho .wpn').textContent.replace(' selected', '') : s.selectedOptions[0].textContent } };
+    call('reminderEmail', q).then(function (r) { busy(b, false); mailExample(r, q); }).catch(function (e) { busy(b, false); fail(e); });
+  };
+  if ($('#rmdel')) $('#rmdel').onclick = function () { if (!confirm('Delete the reminder “' + x.name + '”?')) return; var b = this; busy(b, true); call('deleteReminder', { id: x.id }).then(function (l) { closeModal(); toast('Reminder deleted'); done(l); }).catch(function (e) { busy(b, false); fail(e); }); };
+}
+function saveBlob(name, blob) {
+  var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+  toast('Downloaded ' + name);
+}
+
+// ─────────── Excel file: Payroll, Shifts and Punches tabs in DL6 colors ───────────
+/** Text always goes in as text, never as a formula, so nothing someone typed in a note can run in Excel. */
+function hoursWorkbook(pay, shifts, punches, o) {
+  var X = function (v) { return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var L = function (n) { var s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+  var serial = function (t) { var m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(t || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) / 864e5 + 25569 : null; };
+  // styles, added as they're used
+  var fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], fmts = [], xfs = [], borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>', '<border><left/><right/><top/><bottom style="thin"><color rgb="FFE1E4EE"/></bottom><diagonal/></border>', '<border><left/><right/><top style="medium"><color rgb="FF141C40"/></top><bottom/><diagonal/></border>'];
+  var put = function (a, x) { var i = a.indexOf(x); return i < 0 ? a.push(x) - 1 : i; };
+  var style = function (s) {
+    var f = put(fonts, '<font>' + (s.b ? '<b/>' : '') + (s.u ? '<u/>' : '') + '<sz val="' + (s.sz || 11) + '"/><color rgb="FF' + (s.c || '141C40') + '"/><name val="Calibri"/><family val="2"/></font>');
+    var l = s.bg ? put(fills, '<fill><patternFill patternType="solid"><fgColor rgb="FF' + s.bg + '"/><bgColor indexed="64"/></patternFill></fill>') : 0, n = s.f ? 164 + put(fmts, s.f) : 0;
+    return put(xfs, '<xf numFmtId="' + n + '" fontId="' + f + '" fillId="' + l + '" borderId="' + (s.bd || 0) + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"' + ' horizontal="' + (s.al || 'left') + '" indent="' + (s.i === 0 ? 0 : 1) + '"' + (s.w ? ' wrapText="1"' : '') + '/></xf>');
+  };
+  style({});
+  var F = { n: '#,##0.00', i: '0', d: 'ddd, mmm d, yyyy', dt: 'mmm d, h:mm AM/PM', m: '"$"#,##0.00', x: '0.##"×"', g: '0.000000' };
+  var flagS = function (v) { return /Missing/.test(v) ? { b: 1, c: 'B3151B', bg: 'FDE3E4' } : /Off-site|No location|Long/.test(v) ? { c: '7A4A00', bg: 'FFF1D6' } : v ? { c: '2C3C8C', bg: 'E2E5F7' } : {}; };
+  /** cols: h = heading, k = column name in the export, t = kind, w = width, s = extra style, fx = formula, sum = total at the bottom */
+  var sheet = function (title, notes, data, cols, idx) {
+    var at = {}, H = 5, first = H + 1, last = H + data.rows.length, tot = cols.some(function (c) { return c.sum; }) && data.rows.length; data.headers.forEach(function (h, i) { at[h] = i; });
+    var col = {}; cols.forEach(function (c, i) { col[c.h] = L(i); });
+    var txt = function (r, i, v, s) { return v === '' || v == null ? '<c r="' + L(i) + r + '" s="' + s + '"/>' : '<c r="' + L(i) + r + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + X(v) + '</t></is></c>'; };
+    var sums = {}, top = [{ b: 1, sz: 18, i: 0 }, { b: 1, sz: 12, c: '2C3C8C', i: 0 }, { sz: 10, c: '5B6178', i: 0 }], out = [title].concat(notes).map(function (t, r) { return '<row r="' + (r + 1) + '" ht="' + [28, 19, 17][r] + '" customHeight="1">' + txt(r + 1, 0, t, style(top[r])) + '</row>'; });
+    out.push('<row r="' + H + '" ht="32" customHeight="1">' + cols.map(function (c, i) { return txt(H, i, c.h, style({ b: 1, c: 'FFFFFF', bg: '141C40', w: 1, al: /^[nimxg]$/.test(c.t || '') ? 'right' : 'left' })); }).join('') + '</row>');
+    data.rows.forEach(function (row, n) {
+      var r = first + n, val = function (h) { return row[at[h]]; };
+      out.push('<row r="' + r + '" ht="20" customHeight="1">' + cols.map(function (c, i) {
+        var v = c.v ? c.v(val) : val(c.k || c.h), t = c.t, base = Object.assign({ bd: 1 }, n % 2 ? { bg: 'F6F7FB' } : {}, c.b ? { b: 1 } : {}, c.s ? c.s(v, val) : {}), ref = L(i) + r;
+        if (v === '' || v == null) return '<c r="' + ref + '" s="' + style(base) + '"/>';
+        if (t === 'link') return '<c r="' + ref + '" s="' + style(Object.assign(base, { u: 1, c: '2C3C8C' })) + '" t="str"><f>HYPERLINK("https://maps.google.com/?q=' + v + '","Map")</f><v>Map</v></c>';
+        var num = t === 'd' || t === 'dt' ? serial(v) : F[t] ? (typeof v === 'number' ? v : parseFloat(v)) : null;
+        if (num === null || isNaN(num)) return txt(r, i, v, style(base));
+        if (c.sum) sums[i] = (sums[i] || 0) + num;
+        return '<c r="' + ref + '" s="' + style(Object.assign(base, { f: F[t], al: t === 'd' || t === 'dt' ? 'left' : 'right' })) + '">' + (c.fx ? '<f>' + X(c.fx(col, r)) + '</f>' : '') + '<v>' + num + '</v></c>';
+      }).join('') + '</row>');
+    });
+    if (tot) out.push('<row r="' + (last + 1) + '" ht="24" customHeight="1">' + cols.map(function (c, i) {
+      var s = { b: 1, bd: 2, bg: 'E2E5F7' };
+      return c.sum ? '<c r="' + L(i) + (last + 1) + '" s="' + style(Object.assign(s, { f: F[c.t], al: 'right' })) + '"><f>SUBTOTAL(109,' + L(i) + first + ':' + L(i) + last + ')</f><v>' + Math.round((sums[i] || 0) * 100) / 100 + '</v></c>' : txt(last + 1, i, i ? '' : 'Total', style(s));
+    }).join('') + '</row>');
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><tabColor rgb="FF' + ['EC1E25', '2C3C8C', '6362A5'][idx] + '"/><pageSetUpPr fitToPage="1"/></sheetPr>' +
+      '<sheetViews><sheetView showGridLines="0"' + (idx ? '' : ' tabSelected="1"') + ' workbookViewId="0"><pane xSplit="1" ySplit="' + H + '" topLeftCell="B' + first + '" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="B' + first + '" sqref="B' + first + '"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>' +
+      '<cols>' + cols.map(function (c, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + (c.w + 3) + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>' + out.join('') + '</sheetData>' +
+      (data.rows.length ? '<autoFilter ref="A' + H + ':' + L(cols.length - 1) + last + '"/>' : '') + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
+  };
+  var span = fmtDate(o.from, { weekday: undefined, year: 'numeric' }) + ' – ' + fmtDate(o.to, { weekday: undefined, year: 'numeric' }) + '  ·  ' + o.who, org = S.cfg.orgName || 'DL6 Sports';
+  var made = 'Downloaded ' + fmtDT(new Date().toISOString()) + ' by ' + S.me.profile.name + '.', money = pay.headers.indexOf('Hourly pay') >= 0, r2 = function (n) { return Math.round((n + 1e-9) * 100) / 100; };
+  var red = function (v) { return +v > 0 ? { b: 1, c: 'C8171D', bg: 'FDE3E4' } : { c: '8A90A6' }; };
+  var est = function (g) { return g('Worker type') !== WT_H ? '' : g('Hourly pay') === '' ? 'No rate set' : r2(+g('Regular hours') * +g('Hourly pay') + +g('Overtime hours') * +g('Hourly pay') * +g('Overtime rate (x)')); };
+  var files = [
+    sheet(org + ' payroll summary', [span, made + (money ? ' Estimated pay is hours × rate before taxes, for hourly jobs only. Payroll makes the final call.' : '') + ' Overtime counts all of a person’s hourly jobs together.'], pay,
+      [{ h: 'Name', w: 22, b: 1 }, { h: 'Job', w: 22 }, { h: 'Week start', t: 'd', w: 18 }, { h: 'Week end', t: 'd', w: 18 }, { h: 'Regular hours', t: 'n', w: 11, sum: 1 }, { h: 'Overtime hours', t: 'n', w: 11, sum: 1, s: red }, { h: 'Total hours', t: 'n', w: 11, sum: 1, b: 1 }, { h: 'All jobs total', t: 'n', w: 11 }]
+      .concat(money ? [{ h: 'Hourly pay', t: 'm', w: 11 }, { h: 'Overtime rate', k: 'Overtime rate (x)', t: 'x', w: 11 }, { h: 'Estimated pay', t: 'm', w: 14, sum: 1, b: 1, v: est, s: function (v) { return v === 'No rate set' ? { b: 0, c: '7A4A00', bg: 'FFF1D6' } : {}; }, fx: function (c, r) { return 'ROUND(' + c['Regular hours'] + r + '*' + c['Hourly pay'] + r + '+' + c['Overtime hours'] + r + '*' + c['Hourly pay'] + r + '*' + c['Overtime rate'] + r + ',2)'; } }] : [],
+        [{ h: 'Flags to check', k: 'Flags', w: 26, s: flagS }, { h: 'Worker type', w: 18 }, { h: 'Reports to', w: 20 }, { h: 'Department', w: 22 }, { h: 'Season', w: 12 }, { h: 'Lunch paid', w: 10 }, { h: 'Breaks paid', w: 10 }, { h: 'Shifts', t: 'i', w: 8 }, { h: 'Job #', w: 11 }, { h: 'Staff ID', w: 10 }, { h: 'Email', w: 28 }]), 0),
+    sheet(org + ' shifts', [span, made + ' One row for each shift.'], shifts,
+      [{ h: 'Name', w: 22, b: 1 }, { h: 'Job', w: 22 }, { h: 'Date', t: 'd', w: 18 }, { h: 'Clock in', t: 'dt', w: 17 }, { h: 'Clock out', t: 'dt', w: 17 }, { h: 'Break (min)', t: 'i', w: 9 }, { h: 'Lunch (min)', t: 'i', w: 9 }, { h: 'Paid hours', t: 'n', w: 10, sum: 1, b: 1 }, { h: 'Flags to check', k: 'Flags', w: 26, s: flagS }, { h: 'Clock-in place', k: 'In location', w: 38 }, { h: 'Clock-out place', k: 'Out location', w: 38 }, { h: 'Department', w: 22 }, { h: 'Worker type', w: 18 }, { h: 'Job #', w: 11 }, { h: 'Staff ID', w: 10 }], 1),
+    sheet(org + ' punches', [span, made + ' One row for every punch, with where it happened.'], punches,
+      [{ h: 'Name', w: 22, b: 1 }, { h: 'Job', w: 22 }, { h: 'Time', k: 'Local time', t: 'dt', w: 17 }, { h: 'Punch', w: 13 }, { h: 'On site', w: 9, s: function (v) { return v === 'No' ? { c: '7A4A00', bg: 'FFF1D6' } : {}; } }, { h: 'Location', w: 20 }, { h: 'Address', w: 40 }, { h: 'Map', t: 'link', w: 8, v: function (g) { var a = parseFloat(g('Latitude')), b = parseFloat(g('Longitude')); return isNaN(a) || isNaN(b) ? '' : a + ',' + b; } }, { h: 'Edited', w: 9, s: function (v) { return v === 'Yes' ? { c: '2C3C8C', bg: 'E2E5F7' } : {}; } }, { h: 'Recorded by', w: 20 }, { h: 'Note', w: 34 }, { h: 'Department', w: 22 }, { h: 'Latitude', t: 'g', w: 12 }, { h: 'Longitude', t: 'g', w: 12 }, { h: 'Source', w: 10 }, { h: 'Job #', w: 11 }, { h: 'Staff ID', w: 10 }], 2)];
+  var names = ['Payroll', 'Shifts', 'Punches'], HD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', NS = 'http://schemas.openxmlformats.org/', z = new JSZip();
+  z.file('[Content_Types].xml', HD + '<Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + names.map(function (n, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>');
+  z.file('_rels/.rels', HD + '<Relationships xmlns="' + NS + 'package/2006/relationships"><Relationship Id="rId1" Type="' + NS + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  z.file('xl/workbook.xml', HD + '<workbook xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + NS + 'officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>' + names.map(function (n, i) { return '<sheet name="' + n + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets><definedNames>' + names.map(function (n, i) { return '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' + n + '!$5:$5</definedName>'; }).join('') + '</definedNames><calcPr fullCalcOnLoad="1"/></workbook>');
+  z.file('xl/_rels/workbook.xml.rels', HD + '<Relationships xmlns="' + NS + 'package/2006/relationships">' + names.map(function (n, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') + '<Relationship Id="rId9" Type="' + NS + 'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  z.file('xl/styles.xml', HD + '<styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><numFmts count="' + fmts.length + '">' + fmts.map(function (f, i) { return '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + X(f) + '"/>'; }).join('') + '</numFmts><fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
+  files.forEach(function (f, i) { z.file('xl/worksheets/sheet' + (i + 1) + '.xml', f); });
+  return z.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
 }
 function downloadCsv(name, headers, rows) {
   var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -666,7 +911,8 @@ function mSettings() {
       var isBool = r.value === 'true' || r.value === 'false';
       return isBool ? '<label class="chk"><input type="checkbox" name="' + esc(r.key) + '"' + (r.value === 'true' ? ' checked' : '') + '><span><b>' + esc(SET_LBL[r.key] || r.key) + '</b><br><span class="muted tiny">' + esc(r.description) + '</span></span></label>'
         : '<label class="f"><span>' + esc(SET_LBL[r.key] || r.key) + ' <span class="muted" style="font-weight:400">— ' + esc(r.description) + '</span></span><input class="in" name="' + esc(r.key) + '" value="' + esc(r.value) + '"></label>';
-    }).join('') + '<button class="btn gold" id="svs">Save settings</button></div>');
+    }).join('') + '<button class="btn gold" id="svs">Save settings</button></div><div class="card narrow" style="margin:14px 0 0" id="mailc"><h3>Email notifications</h3><div class="loading"><span class="spin"></span></div></div>');
+    mailCard();
     $('#svs').onclick = function () {
       var v = formVals($('#mv')); Object.keys(v).forEach(function (k) { if (typeof v[k] === 'boolean') v[k] = v[k] ? 'true' : 'false'; });
       if (v.weekStart && v.weekStart !== (was === 'SUN' ? 'SUN' : 'MON') && !confirm('Change the work week to ' + (v.weekStart === 'SUN' ? 'Sunday–Saturday' : 'Monday–Sunday') + '?\n\nEvery week in the app, including past weeks, will be grouped this way: weekly totals, overtime, payroll exports and 1099 invoice weeks. Best done at the start of a pay period.')) return;
@@ -675,6 +921,39 @@ function mSettings() {
     };
   }).catch(fail);
 }
+/** Settings → Email notifications: which account sends them, a test, and changing it. */
+function mailCard(i) {
+  if (!i) return call('mailSender').then(mailCard).catch(function (e) { if ($('#mailc')) $('#mailc').innerHTML = '<h3>Email notifications</h3><p class="muted small">' + esc(e.message) + '</p>'; });
+  var c = $('#mailc'); if (!c) return;
+  c.innerHTML = '<h3>Email notifications</h3><p class="muted small" style="margin-top:0">Login links, answers to requests and payroll reminders.</p>' +
+    (i.error ? '<div class="err">' + esc(i.account) + ' stopped sending on ' + esc(i.error) + '. Emails are going out through ' + esc(i.own) + ' for now. Tap <b>Change account</b> to set it up again.</div>' : '') +
+    '<div class="mrow"><span class="muted small">Account that sends them</span><b>' + esc(i.account) + '</b>' + (i.custom ? '<span class="muted tiny">Set by ' + esc(i.by) + ', ' + esc(fmtDate(String(i.at).slice(0, 10))) + '</span>' : '') + '</div>' +
+    '<div class="mrow"><span class="muted small">People see them from</span><b>DL6 Time Clock &lt;' + esc(i.from) + '&gt;</b><span class="muted tiny">' + 'This is a no-reply address. People can’t answer these emails, and replies don’t go to anyone’s inbox.' + '</span></div>' +
+    '<div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn sec sm" id="mltest">Send a test email</button><button class="btn sec sm" id="mlchg">Change account</button>' + (i.custom ? '<button class="btn ghost sm" id="mlback">Go back to ' + esc(i.own) + '</button>' : '') + '</div>' +
+    '<p class="muted tiny" style="margin:12px 0 0">This only changes who sends the emails. The app, its data and everyone’s logins stay the same.</p>';
+  $('#mltest').onclick = function () {
+    var p = S.me.profile;
+    modal('Send a test email', '<label class="f"><span>Send it to</span><input class="in" type="email" name="to" value="' + esc(p.email || p.personalEmail || '') + '" placeholder="name@example.com"></label>', [{ label: 'Cancel', cls: 'sec' }, { label: 'Send test', cls: 'gold', onClick: function (b) {
+      busy(b, true); call('testMail', { to: formVals($('#mdb')).to }).then(function (r) { closeModal(); mailCard(r); toast('Test sent to ' + r.sentTo + '. Check spam too.'); }).catch(function (e) { busy(b, false); fail(e); });
+    } }]);
+  };
+  $('#mlchg').onclick = function () { mailChange(i); };
+  if ($('#mlback')) $('#mlback').onclick = function () { if (!confirm('Send emails through ' + i.own + ' again?')) return; var b = this; busy(b, true); call('resetMailSender').then(function (r) { mailCard(r); toast('Emails now go out through ' + r.account); }).catch(function (e) { busy(b, false); fail(e); }); };
+}
+function mailChange(i) {
+  call('mailSetup').then(function (r) {
+    modal('Change the email account', '<p class="small" style="margin-top:0">Google needs the new account to give permission, so someone has to sign in to it once. It takes about 5 minutes on a computer. Use a <b>company account</b>. Personal ones like Gmail aren’t allowed, because they can’t send as no-reply. Until you finish, emails keep going out through <b>' + esc(i.error ? i.own : i.account) + '</b>.</p><ol class="steps">' +
+      '<li>In a private browser window, sign in to the <b>new account</b> and open <b>script.google.com</b>. Choose <b>New project</b>.</li>' +
+      '<li>Delete what’s there, paste this code and save.<br><button type="button" class="btn sec sm" id="mlcode" style="margin-top:6px">Copy the code</button></li>' +
+      '<li>Choose <b>Deploy → New deployment → Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Choose <b>Deploy</b> and allow the permission.</li>' +
+      '<li>Copy the <b>Web app</b> link and paste it here.<label class="f" style="margin:6px 0 0"><input class="in" name="url" aria-label="Web app link" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(mailDemoLink()) + '"></label></li></ol><p class="muted tiny" style="margin-bottom:0">The code has a private key in it. Don’t share it. It can only send email, not read it.</p>',
+      [{ label: 'Cancel', cls: 'sec' }, { label: 'Connect', cls: 'gold', onClick: function (b) {
+        busy(b, true); call('saveMailSender', { url: formVals($('#mdb')).url }).then(function (n) { closeModal(); mailCard(n); toast('Emails now go out through ' + n.account + '. Send a test to check.'); }).catch(function (e) { busy(b, false); fail(e); });
+      } }]);
+    $('#mlcode').onclick = function () { copyText(r.code); this.textContent = 'Copied ✓'; };
+  }).catch(fail);
+}
+function mailDemoLink() { return ''; }
 function mAudit() {
   mv('<div class="loading"><span class="spin"></span></div>');
   call('audit', { limit: 300 }).then(function (rows) {
@@ -717,7 +996,7 @@ function mHelp() {
       '<label class="f"><span>What happened? *</span><textarea class="in" name="details" rows="4" placeholder="What you saw, and what you expected to happen instead"></textarea></label>' +
       '<label class="f"><span>Steps to see it again (optional)</span><textarea class="in" name="steps" rows="3" placeholder="1. Open… 2. Tap… 3. …"></textarea></label>' +
       '<div class="grid2"><label class="f"><span>Device</span><input class="in" name="device" value="' + esc(deviceName()) + '"></label>' +
-      '<label class="f"><span>Best way to reach you</span><input class="in" name="contact" value="' + esc([p.email, p.phone].filter(Boolean).join(' · ')) + '"></label></div>' +
+      '<label class="f"><span>Best way to reach you</span><input class="in" name="contact" value="' + esc([p.email || p.personalEmail, p.phone].filter(Boolean).join(' · ')) + '"></label></div>' +
       '<p class="muted tiny">Screenshots help a lot: attach them in the email after it opens.</p>' +
       '<div class="row" style="gap:8px"><button class="btn gold" type="button" id="hmail">Open in my email app</button><button class="btn sec" type="button" id="hcopy">Copy request</button></div></form></div>' +
       '<div class="card narrow" style="margin:16px 0 0"><h3>User manuals</h3><p class="muted small" style="margin-top:0">Step-by-step guides with screenshots for each type of user. Open them, or copy a link to share with any manager or staff member.</p>' +

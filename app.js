@@ -2,10 +2,10 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbzeZ7zbYjlyaT3bb4yLKZmeti
 var APP_URL = location.origin + location.pathname;
 var MODE = new URLSearchParams(location.search).get('mode') || '';
 var KIOSK = MODE === 'kiosk';
-var BUILD = '24';
+var BUILD = '32';
 // Version shown to people (login page + header). Change it with every release:
 //   BETA 1.0 now → 1.0 at go-live → 1.0.1 for a small change → 1.0.1a for a tiny fix → 1.1 for a new feature → 2.0 for a big update.
-var APP_VERSION = 'BETA 1.3.1'; // must match <meta name="build"> in index.html; bump both on every release
+var APP_VERSION = 'BETA 1.9.1'; // must match <meta name="build"> in index.html; bump both on every release
 var S = { token: null, job: '', me: null, tab: 'clock', mtab: 'live', cfg: { timezone: 'America/New_York', orgName: 'DL6 Sports' }, loc: null, locAt: 0, locErr: '' };
 var TICK = null, IDLE = null, LIVE_REFRESH = null;
 var LOGO = 'https://www.dl6sports.com/wp-content/themes/sdc-block-theme/assets/images/logo-footer.png';
@@ -18,8 +18,8 @@ function load(k) { try { return sessionStorage.getItem(k) || localStorage.getIte
 function forget(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch (e) {} }
 
 // ─────────── API ───────────
-var READ_ONLY = { config: 1, me: 1, myHistory: 1, myRequests: 1, team: 1, listStaff: 1, staffDetail: 1, listRequests: 1, timeChanges: 1, getPositions: 1,
-  invoiceSetup: 1, invoiceDraft: 1, myInvoices: 1, myTrash: 1, getInvoices: 1, invoiceOwners: 1, staffInvoices: 1, linksInfo: 1, adminInfo: 1, statusLog: 1, getPhotos: 1, listProfileRequests: 1 };
+var READ_ONLY = { loginLink: 1, mailSender: 1, config: 1, me: 1, myHistory: 1, myRequests: 1, team: 1, listStaff: 1, staffDetail: 1, listRequests: 1, timeChanges: 1, getPositions: 1,
+  invoiceSetup: 1, invoiceDraft: 1, myInvoices: 1, myTrash: 1, getInvoices: 1, invoiceOwners: 1, staffInvoices: 1, linksInfo: 1, adminInfo: 1, statusLog: 1, getPhotos: 1, listProfileRequests: 1, listReminders: 1 };
 function call(action, data, tries) {
   tries = tries || 0;
   return new Promise(function (res, rej) {
@@ -143,27 +143,62 @@ function askReason(title, extra, cb) {
 
 // ─────────── Boot ───────────
 function boot() {
+  var k = /^#setup=(\w+)$/.exec(location.hash);
+  if (k) { try { history.replaceState(null, '', location.pathname); } catch (e) {} return setupLogin(k[1]); }
   call('config').then(function (c) { S.cfg = c; }).catch(function () {}).then(function () {
     var t = KIOSK ? null : load('dl6_token');
     if (t) {
       S.token = t; S.job = load('dl6_job') || '';
-      call('me').then(function (me) { S.me = me; renderApp(); }).catch(function (e) { if (S.token && /no longer on your profile/.test(e.message)) return; S.token = null; S.job = ''; forget('dl6_token'); forget('dl6_job'); renderLogin(); });
+      call('me').then(function (me) { S.me = me; renderApp(); openLink(); }).catch(function (e) { if (S.token && /no longer on your profile/.test(e.message)) return; S.token = null; S.job = ''; forget('dl6_token'); forget('dl6_job'); renderLogin(); });
     } else renderLogin();
   });
 }
 
-function renderLogin(msg) {
+/** The page behind the link in a login email: see the PIN, choose the password, then go sign in. */
+function setupLogin(token) {
+  if (S.token) { S.token = null; S.me = null; S.job = ''; forget('dl6_token'); forget('dl6_job'); }
+  clearInterval(TICK); clearInterval(LIVE_REFRESH); closeModal(); closeMenu();
+  var box = function (h) {
+    $('#app').innerHTML = '<div class="login"><div class="collage" aria-hidden="true">' + PHOTOS.map(function (u) { return '<img src="' + u + '" alt="">'; }).join('') + '</div><div class="glow" aria-hidden="true"></div><div class="lwrap"><img class="llogo" src="' + LOGO + '" alt="DL6 Sports"><div class="box">' + h + '</div></div><div class="lver">Ver. ' + esc(APP_VERSION) + '</div></div>';
+  };
+  box('<div class="loading"><span class="spin"></span></div>');
+  call('loginLink', { token: token }).then(function (r) {
+    var pin = r.what !== 'password', pw = r.what !== 'pin';
+    box('<div style="text-align:center;margin-bottom:16px"><div class="b" style="font-size:20px">Hi ' + esc(r.firstName) + '!</div><div class="muted small">' + (pin && pw ? 'See your PIN and choose your password.' : pin ? 'Here’s your new PIN. Your password is the same as before.' : 'Choose a new password. Your PIN is the same as before.') + '</div></div><form id="sf">' +
+      (pin ? '<div style="margin-bottom:16px"><span class="splab">' + (pw ? '1. ' : '') + 'Your PIN</span><button type="button" class="btn sec block" id="spin">Show my PIN</button><div class="spin4 hidden" id="spinv"></div><div class="muted tiny" style="margin-top:4px">The app picks your PIN. Memorize it or save it somewhere private.</div></div>' : '') +
+      (pw ? '<input type="text" name="user" autocomplete="username" value="' + (pin ? esc(r.pin) : '') + '" class="hidden" tabindex="-1" aria-hidden="true"><label class="f"><span>' + (pin ? '2. ' : '') + 'Choose a password</span><input class="in" type="password" name="p1" autocomplete="new-password" required></label><label class="f"><span>Type it again</span><input class="in" type="password" name="p2" autocomplete="new-password" required></label><label class="chk"><input type="checkbox" id="spsee"><span>Show password</span></label><div class="muted tiny" style="margin-bottom:12px">At least 8 characters. Don’t use your name or PIN.</div>' : '') +
+      '<label class="chk"><input type="checkbox" name="know"><span><b>I know my ' + (pin && pw ? 'PIN and password' : pin ? 'new PIN' : 'new password') + '</b></span></label><div class="err hidden" id="serr" role="alert"></div><button class="btn gold block" id="sbtn" type="submit">' + (pw ? 'Save and go to sign in' : 'Go to sign in') + '</button></form>');
+    var seen = !pin, bad = function (m) { var e = $('#serr'); e.textContent = m; e.classList.remove('hidden'); };
+    if (pin) $('#spin').onclick = function () { seen = true; this.classList.add('hidden'); $('#spinv').textContent = r.pin; $('#spinv').classList.remove('hidden'); };
+    if (pw) $('#spsee').onchange = function () { var t = this.checked ? 'text' : 'password'; $('[name=p1]').type = t; $('[name=p2]').type = t; };
+    $('#sf').oninput = function () { $('#serr').classList.add('hidden'); };
+    $('#sf').onsubmit = function (e) {
+      e.preventDefault(); var v = formVals($('#sf')), b = $('#sbtn');
+      if (!seen) return bad('Tap “Show my PIN” first. You need it to sign in.');
+      if (pw && v.p1.length < 8) return bad('Use at least 8 characters.');
+      if (pw && v.p1 !== v.p2) return bad('The two passwords don’t match.');
+      if (!v.know) return bad('Tick the box to confirm. You’ll need ' + (pin && pw ? 'both' : 'it') + ' on the next page.');
+      busy(b, true);
+      call('finishLogin', { token: token, password: v.p1 }).then(function () { renderLogin('', 'You’re all set. Sign in below. If you use the app from your home screen, open it there.'); }).catch(function (e) { busy(b, false); bad(e.message); });
+    };
+  }).catch(function (e) {
+    box('<div style="text-align:center"><div class="b" style="font-size:20px;margin-bottom:8px">Login link</div><div class="err">' + esc(e.message) + '</div><button class="btn gold block" id="sgo">Go to sign in</button></div>');
+    $('#sgo').onclick = function () { renderLogin(); };
+  });
+}
+
+function renderLogin(msg, good) {
   clearInterval(TICK); clearInterval(LIVE_REFRESH);
   $('#app').innerHTML =
     '<div class="login"><div class="collage" aria-hidden="true">' + PHOTOS.map(function (u) { return '<img src="' + u + '" alt="">'; }).join('') + '</div><div class="glow" aria-hidden="true"></div>' +
     '<div class="lwrap"><img class="llogo" src="' + LOGO + '" alt="DL6 Sports"><div class="tag">Youth Sports + Family Entertainment</div><div class="box">' +
     '<div style="text-align:center;margin-bottom:16px"><div class="b" style="font-size:20px">Time Clock' + (KIOSK ? ' · Kiosk' : '') + '</div><div class="muted small">Sign in with your PIN and password</div></div>' +
-    (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
+    (good ? '<div class="okmsg">' + esc(good) + '</div>' : '') + (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
     '<form id="lf"><label class="f"><span>PIN</span><input class="in pin" name="pin" inputmode="numeric" pattern="[0-9]*" autocomplete="username" maxlength="6" required></label>' +
     '<label class="f"><span>Password</span><input class="in" type="password" name="password" autocomplete="current-password" required></label>' +
     (KIOSK ? '' : '<label class="chk"><input type="checkbox" name="remember"><span>Keep me signed in on this device<br><span class="muted tiny">Only on your own phone — not on shared devices.</span></span></label>') +
     '<button class="btn gold block" id="lbtn" type="submit">Sign in</button></form>' +
-    '<p class="muted tiny" style="margin:14px 0 0;text-align:center">Forgot your PIN or password? Ask your manager to reset it.</p>' +
+    '<p class="muted tiny" style="margin:14px 0 0;text-align:center">Forgot your PIN or password? Ask your manager to reset it. You’ll get a link by email.</p>' +
     '</div></div><div class="lver">Ver. ' + esc(APP_VERSION) + '</div></div>';
   $('#lf').onsubmit = function (e) {
     e.preventDefault();
@@ -173,7 +208,7 @@ function renderLogin(msg) {
       S.token = r.token; S.me = r.me; S.job = '';
       if (!KIOSK) store('dl6_token', r.token, !!v.remember);
       S.tab = 'clock';
-      renderApp();
+      renderApp(); openLink();
     }).catch(function (e) { busy(btn, false); renderLogin(e.message); });
   };
   setTimeout(function () { var p = $('input[name=pin]'); if (p) p.focus(); }, 50);
@@ -199,7 +234,7 @@ function openMenu() {
   var me = S.me, p = me.profile, el = document.createElement('div');
   el.id = 'hmenu';
   el.innerHTML = '<div class="hm" role="menu"><div class="hmhead">' + av(p) + '<div class="grow"><div class="b">' + esc(p.name) + '</div><div class="muted tiny">' + esc([roleLabel(me), p.position].filter(Boolean).join(' · ')) + '</div></div></div>' +
-    (KIOSK ? '' : '<button class="hmi" role="menuitem" id="hmprof">' + ICON.user + '<span class="grow">Profile</span></button>') +
+    (KIOSK ? '' : '<button class="hmi" role="menuitem" id="hmprof">' + ICON.user + '<span class="grow">Profile</span></button><button class="hmi" role="menuitem" id="hmnote">' + ICON.bell + '<span class="grow">Notifications</span>' + (noteCount() ? '<span class="ncnt">' + noteCount() + '</span>' : '') + '</button>') +
     (me.jobs && me.jobs.length > 1 ? '<div class="hmjob"><div class="hmlbl">' + ICON.swap + 'Switch job</div>' + jobPicker('m') + '</div>' : '') +
     '<button class="hmi out" role="menuitem" id="lo">' + ICON.out + '<span class="grow">Sign out</span></button></div>';
   document.body.appendChild(el);
@@ -208,12 +243,13 @@ function openMenu() {
   el.onclick = function (e) { if (e.target === el) closeMenu(); };
   if ($('#hmprof')) $('#hmprof').onclick = function () { closeMenu(); if (S.tab !== 'profile') S.backTo = S.tab; S.tab = 'profile'; renderApp(); window.scrollTo(0, 0); };
   $('#lo').onclick = function () { signOut(false); };
+  if ($('#hmnote')) $('#hmnote').onclick = function () { closeMenu(); if (S.tab !== 'notes') S.backTo = S.tab === 'profile' ? 'clock' : S.tab; S.tab = 'notes'; renderApp(); window.scrollTo(0, 0); };
   bindJobPicker(el);
   var first = $('button', el); if (first) first.focus();
 }
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('#hmenu')) { closeMenu(); $('#mbtn').focus(); } });
 function svg(d) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
-var ICON = { menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'), user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
+var ICON = { bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'), check: svg('<path d="M5 12.5l4.500 4.500L19 7.500"/>'), x: svg('<path d="M6 6l12 12M18 6L6 18"/>'), clock: svg('<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>'), cal: svg('<path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/>'), pay: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M14.6 11.2c-.5-.7-1.300-1-2.200-1-1.200 0-2.100.600-2.100 1.500 0 2.100 4.500 1 4.500 3.100 0 .900-1 1.600-2.300 1.600-1 0-1.900-.400-2.400-1.100M12.400 9v8.600"/>'), menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'), user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/>'),
   swap: svg('<path d="M4 8h14l-3-3M20 16H6l3 3"/>'), out: svg('<path d="M14 4H6v16h8M10 12h10M17 9l3 3-3 3"/>') };
 
 // Two jobs: a toggle. Three or more: a dropdown.
@@ -295,16 +331,16 @@ function renderApp() {
   var me = S.me, p = me.profile;
   var tabs = KIOSK ? [] : [['clock', 'Clock'], ['hours', 'My Hours'], ['history', 'History']];
   if (!KIOSK && me.invoiceTool) tabs.push(['invoices', 'Invoices']);
-  if (!KIOSK && isMgr()) tabs.push(['manage', (isAdm() ? 'Admin' : 'Manage') + (me.todo && me.todo.profile ? ' <span class="ncnt" title="Profile requests waiting">' + me.todo.profile + '</span>' : '')]);
+  if (!KIOSK && isMgr()) tabs.push(['manage', (isAdm() ? 'Admin' : 'Manage') + navCount()]);
   closeMenu();
   $('#app').innerHTML =
     '<div class="top' + (me.role === 'admin' ? ' pres-top' : '') + '"><img class="hlogo" src="' + LOGO + '" alt="DL6 Sports"><div><div class="ttl">Time Clock</div><div class="sub"><span class="orgn">' + esc(S.cfg.orgName) + '</span><span class="hver">Ver. ' + esc(APP_VERSION) + '</span></div></div><div class="sp"></div>' + (me.role === 'admin' ? '<button class="prespill" id="presbtn" title="Open Settings">President Admin</button>' : '') +
     '<div class="who">' + esc(p.name) + '<br><span class="tiny" style="opacity:.7">' + (me.role === 'admin' ? esc(p.position || '') : esc(roleLabel(me)) + (p.position ? ' · ' + esc(p.position) : '')) + '</span></div>' +
-    '<button class="menubtn" id="mbtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">' + ICON.menu + ((me.jobs || []).some(function (j) { return j.id !== me.jobId && (j.updates || j.state !== 'off'); }) ? '<span class="mdot"></span>' : '') + '</button></div>' +
+    '<button class="menubtn" id="mbtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">' + ICON.menu + '<span class="mcnt hidden" id="mcnt"></span>' + '</button></div>' +
     (tabs.length ? '<div class="nav">' + tabs.map(function (t) { return '<button data-t="' + t[0] + '" class="' + (S.tab === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' : '') +
     '<div class="wrap" id="view"></div>';
   fitNav();
-  $('#mbtn').onclick = openMenu;
+  $('#mbtn').onclick = openMenu; paintNotes();
   if ($('#presbtn')) $('#presbtn').onclick = function () { S.tab = 'manage'; S.mtab = 'settings'; S.detail = null; renderApp(); window.scrollTo(0, 0); };
   $$('.nav button').forEach(function (b) { b.onclick = function () { S.tab = b.dataset.t; renderApp(); }; });
   clearInterval(LIVE_REFRESH);
@@ -314,6 +350,7 @@ function renderApp() {
   else if (S.tab === 'manage') viewManage();
   else if (S.tab === 'invoices') viewInvoices();
   else if (S.tab === 'profile') viewProfile();
+  else if (S.tab === 'notes') viewNotes();
   if (KIOSK) armIdle();
 }
 
@@ -341,7 +378,7 @@ function viewClock() {
   var bigType = st === 'off' ? 'IN' : st === 'working' ? 'OUT' : st === 'break' ? 'BREAK_END' : 'LUNCH_END';
   var o = parts(new Date());
   var tw = me.thisWeek;
-  var html = '<div class="narrow">' + (KIOSK ? '' : updatesBanner(me) + profileUpdatesBanner(me) + seasonBanner(me.todo && me.todo.seasonal, true)) +
+  var html = '<div class="narrow">' + (KIOSK ? '' : updatesBanner(me) + profileUpdatesBanner(me) + runsBanner(me.todo && me.todo.runs) + seasonBanner(me.todo && me.todo.seasonal, true)) +
     '<div class="card" style="text-align:center">' +
     '<div class="muted small">' + esc(fmtDate(todayYmd(), { weekday: 'long', month: 'long', day: 'numeric' })) + '</div>' +
     '<div style="font-size:20px;font-weight:800;margin:2px 0 10px">Hi, ' + esc(me.profile.firstName) + '</div>' +
@@ -366,7 +403,7 @@ function viewClock() {
   paintLoc(); getLoc(false);
   if ($('#goelse')) $('#goelse').onclick = function () { switchJob(elsewhere.id, this); };
   if (KIOSK) bindJobPicker(v);
-  bindSeason(v);
+  bindSeason(v); bindRuns(v);
   var bb = $('#bigbtn'); if (bb) holdify(bb, 2000, function () { punch(bb.dataset.type, bb); });
   $$('.slide[data-p]').forEach(function (s) { slidify(s, function () { punch(s.dataset.p, s); }); });
   if ($('#fixbtn')) $('#fixbtn').onclick = requestFix;
@@ -536,6 +573,34 @@ function profileUpdatesBanner(me) {
 }
 
 function endsText(x) { return x.days > 1 ? 'in ' + x.days + ' days' : x.days === 1 ? 'tomorrow' : x.days === 0 ? 'today' : Math.abs(x.days) + ' day' + (x.days === -1 ? '' : 's') + ' ago'; }
+/** The red number on the Manage / Admin tab: profile requests waiting plus payroll reports due. */
+function navCount() { var t = S.me.todo || {}, n = (t.profile || 0) + (t.runs || []).length; return n ? ' <span class="ncnt" title="Waiting for you">' + n + '</span>' : ''; }
+function paintNavCount() { var b = $('.nav [data-t=manage]'); if (!b) return; var o = $('.ncnt', b); if (o) o.remove(); b.insertAdjacentHTML('beforeend', navCount()); var c = $('#exc'), n = ((S.me.todo || {}).runs || []).length; if (c) { c.textContent = n || ''; c.classList.toggle('hidden', !n); } }
+function setRuns(list) { if (S.me.todo) S.me.todo.runs = list.filter(function (r) { return r.due; }); paintNavCount(); }
+function runWhen(r) { return r.days < 0 ? 'overdue by ' + Math.abs(r.days) + ' day' + (r.days === -1 ? '' : 's') : r.days === 0 ? 'due today' : r.days === 1 ? 'due tomorrow' : 'due in ' + r.days + ' days'; }
+function spanText(a) { return fmtDate(a[0], { weekday: undefined }) + ' – ' + fmtDate(a[1], { weekday: undefined }); }
+function runsBanner(list) {
+  if (!list || !list.length) return '';
+  return '<div class="card runs">' + list.map(function (r) { return '<div class="row"><span class="ricon">' + ICON.pay + '</span><div class="grow"><b>' + esc(r.name) + '</b> is ' + runWhen(r) + '<div class="muted small">' + esc((r.who || {}).label || '') + ' · hours for ' + spanText(runRange(r.period, r.dueDate)) + '</div></div><button class="btn sm paybtn" data-run="' + esc(r.id) + '">Open report</button></div>'; }).join('') + '</div>';
+}
+function bindRuns(root) { $$('[data-run]', root).forEach(function (b) { b.onclick = function () { S.openRun = b.dataset.run; S.tab = 'manage'; S.mtab = 'export'; S.detail = null; renderApp(); window.scrollTo(0, 0); }; }); }
+// Dates for a payroll run, worked out from the day it's due.
+function ymLast(ym) { return ('0' + new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate()).slice(-2); }
+function runRange(period, due) {
+  var dow = new Date(due + 'T12:00:00Z').getUTCDay(), ws = addDays(due, -(weekStartDay() === 'SUN' ? dow : (dow + 6) % 7)), ym = due.slice(0, 7), d = +due.slice(8), end = due.slice(8) === ymLast(ym), prev = addDays(ym + '-01', -1);
+  if (period === 'this') return [ws, addDays(ws, 6)];
+  if (period === '2weeks') return [addDays(ws, -14), addDays(ws, -1)];
+  if (period === 'half') return end ? [ym + '-16', due] : d >= 15 ? [ym + '-01', ym + '-15'] : [prev.slice(0, 7) + '-16', prev];
+  if (period === 'month') return end ? [ym + '-01', due] : [prev.slice(0, 7) + '-01', prev];
+  return [addDays(ws, -7), addDays(ws, -1)];
+}
+/** Same rule as the server: twice-a-month runs land on fixed days. */
+function firstRun(freq, ymd) {
+  var ym = ymd.slice(0, 7), d = +ymd.slice(8);
+  if (freq === 'half1') return d === 1 ? ymd : d <= 16 ? ym + '-16' : addDays(ym + '-' + ymLast(ym), 1);
+  if (freq === 'half15') return d <= 15 ? ym + '-15' : ym + '-' + ymLast(ym);
+  return ymd;
+}
 /** Seasonal people whose planned end date is near or past. Short = the one-line version on the manager's Clock tab. */
 function seasonBanner(list, short) {
   if (!list || !list.length) return '';
@@ -549,6 +614,87 @@ function bindSeason(root) {
   $$('[data-seas]', root).forEach(function (b) { b.onclick = function () { openDetail(pidOf(b.dataset.seas), b.dataset.seas); }; });
 }
 
+// ─────────── Notifications ───────────
+/** What's waiting for this person in any of their jobs. The server sends the list; being clocked in to another job is added here. */
+function noteList() {
+  var me = S.me, l = (me.notices || []).slice();
+  (me.jobs || []).forEach(function (j) { if (j.id !== me.jobId && j.state !== 'off') l.unshift({ id: 'on:' + j.id, kind: 'on', state: 'todo', title: 'You’re still clocked in as ' + j.label, text: STATE[j.state], job: j.id }); });
+  return l;
+}
+function noteCount() { return KIOSK || !S.me ? 0 : noteList().filter(function (n) { return n.state !== 'old'; }).length; }
+function paintNotes() { var c = $('#mcnt'), n = noteCount(); if (!c) return; c.textContent = n > 99 ? '99+' : n; c.classList.toggle('hidden', !n); $('#mbtn').setAttribute('aria-label', n ? 'Menu, ' + n + ' notification' + (n > 1 ? 's' : '') : 'Menu'); }
+var NOTE_AT = 0;
+/** Keeps the numbers fresh without redrawing the screen someone is using. */
+function refreshNotes(force) {
+  if (!S.token || !S.me || KIOSK || (!force && Date.now() - NOTE_AT < 60000)) return Promise.resolve(); NOTE_AT = Date.now();
+  var tok = S.token, job = S.me.jobId;
+  return call('me').then(function (me) { if (S.token !== tok || !S.me || S.me.jobId !== job) return; S.me.notices = me.notices; S.me.todo = me.todo; S.me.jobs = me.jobs; paintNotes(); if (isMgr()) paintNavCount(); }).catch(function () {});
+}
+var NOTE_ICON = { fixwait: 'clock', profwait: 'user', season: 'cal', run: 'pay', on: 'clock' };
+function noteWhen(n) {
+  if (n.kind === 'run') return runWhen(n.run).replace(/^./, function (c) { return c.toUpperCase(); }) + ' · hours for ' + spanText(runRange(n.run.period, n.run.dueDate));
+  if (n.kind === 'season') return (n.days < 0 ? 'Ended ' : 'Ends ') + endsText(n) + ' · ' + fmtDate(n.date);
+  return n.when ? fmtDate(String(n.when).slice(0, 10)) + ', ' + clock12(String(n.when).slice(11, 16)) : '';
+}
+function clock12(t) { var h = +t.slice(0, 2); return t ? (h % 12 || 12) + t.slice(2, 5) + (h < 12 ? ' AM' : ' PM') : ''; }
+function viewNotes() {
+  var draw = function () {
+    if (S.tab !== 'notes' || !$('#view')) return;
+    var l = noteList(), sec = function (t, s, sub) {
+      var a = l.filter(function (n) { return n.state === s; }); if (!a.length) return '';
+      return '<h3 class="nth">' + t + ' <span class="muted small" style="font-weight:500">' + sub + '</span></h3><div class="card nts">' + a.map(function (n) {
+        var ans = n.kind === 'fix' || n.kind === 'prof';
+        return '<button class="nt ' + (s === 'old' ? 'old' : '') + '" data-n="' + esc(n.id) + '"><span class="nti ' + (ans ? n.ok ? 'g' : 'r' : n.kind === 'run' ? 'p' : 'a') + '">' + ICON[ans ? n.ok ? 'check' : 'x' : NOTE_ICON[n.kind]] + '</span><span class="grow"><b>' + esc(n.title) + '</b>' + (n.jobLabel && n.kind !== 'run' && n.kind !== 'prof' ? ' <span class="badge bg-b">' + esc(n.jobLabel) + '</span>' : '') +
+          (n.text ? '<span class="ntx">' + esc(n.text) + '</span>' : '') + '<span class="muted tiny">' + esc(noteWhen(n)) + '</span></span><span class="chev" aria-hidden="true">›</span></button>';
+      }).join('') + '</div>';
+    };
+    var top = sec('To do', 'todo', 'stays here until it’s taken care of') + sec('New', 'new', '');
+    $('#view').innerHTML = '<div class="narrow"><button class="btn ghost backbtn" id="ntback">← Back</button><h2 style="margin:0 0 4px">Notifications</h2><p class="muted small" style="margin:0 0 14px">Tap one to go to it.</p>' +
+      (top || '<div class="card empty">You’re all caught up. 🎉</div>') + sec('Earlier', 'old', 'last 30 days') + '</div>';
+    $('#ntback').onclick = function () { S.tab = S.backTo || 'clock'; renderApp(); window.scrollTo(0, 0); };
+    $$('[data-n]').forEach(function (b) { b.onclick = function () { b.disabled = true; openNote(l.filter(function (n) { return n.id === b.dataset.n; })[0]).catch(function (e) { b.disabled = false; fail(e); }); }; });
+  };
+  draw(); refreshNotes(true).then(draw);
+}
+/** Goes to where a notification lives, switching job first when it belongs to another one. */
+function openNote(n) {
+  var go = function () {
+    S.focus = n.ref || null; S.detail = null;
+    if (n.kind === 'fix') S.tab = 'history';
+    else if (n.kind === 'prof') { S.tab = 'profile'; S.backTo = 'clock'; }
+    else if (n.kind === 'on') S.tab = 'clock';
+    else { S.tab = 'manage'; S.mtab = { fixwait: 'requests', profwait: 'profreq', run: 'export', season: 'staff' }[n.kind]; if (n.kind === 'run') S.openRun = n.ref; if (n.kind === 'season') { S.detail = pidOf(n.ref); S.djob = 'all'; } }
+    renderApp(); window.scrollTo(0, 0);
+    if (n.state === 'new') call(n.kind === 'fix' ? 'ackRequest' : 'ackProfileRequest', { id: n.ref }).then(function () {
+      var drop = function (a) { return (a || []).filter(function (x) { return x.id !== n.ref; }); }; S.me.requestUpdates = drop(S.me.requestUpdates); S.me.profileUpdates = drop(S.me.profileUpdates);
+      if (n.kind === 'prof' && S.tab === 'profile') { S.focus = n.ref; viewProfile(); } return refreshNotes(true);
+    }).catch(function () {});
+  };
+  if (!n.job || n.job === S.me.jobId || n.kind === 'prof') { go(); return Promise.resolve(); }
+  var was = S.job; setJob(n.job === S.me.mainId ? '' : n.job);
+  return call('me').then(function (me) { S.me = me; STAFF_META = null; go(); toast('Switched to ' + (me.profile.position || me.profile.department || 'your main job')); }).catch(function (e) { if (S.job) setJob(was); throw e; });
+}
+/** Scrolls to the request someone came for and marks it for a moment. */
+function focusOn(root) {
+  if (!S.focus || !root) return; var el = $('[data-rq="' + S.focus + '"]', root); if (!el) return; S.focus = null;
+  window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - 150)); el.classList.add('flash');
+}
+/** The button in a reminder email opens the app right on that report. */
+var LINK_RUN = new URLSearchParams(location.search).get('run'), LINK_NOTE = new URLSearchParams(location.search).get('note');
+function openLink() {
+  if (LINK_NOTE && !KIOSK) {
+    var nid = LINK_NOTE, hit = noteList().filter(function (x) { return x.id === nid; })[0]; LINK_NOTE = null;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    if (hit) return openNote(hit).catch(fail);
+    S.tab = 'notes'; S.backTo = 'clock'; return renderApp();
+  }
+  var id = LINK_RUN; if (!id || KIOSK) return; LINK_RUN = null;
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  var n = noteList().filter(function (x) { return x.kind === 'run' && x.ref === id; })[0];
+  if (n) return openNote(n).catch(fail);
+  if (isMgr()) { S.openRun = id; S.tab = 'manage'; S.mtab = 'export'; S.detail = null; renderApp(); }
+}
+
 // ─────────── My profile (view only; changes go through an Admin) ───────────
 function otText(p) { return p.otRate + '× after the weekly limit' + (p.hourlyRate ? ' ($' + (p.hourlyRate * p.otRate).toFixed(2) + '/hour)' : ''); }
 function viewProfile() {
@@ -557,7 +703,7 @@ function viewProfile() {
   var hourly = p.workerType === 'Hourly (W-2)', con = p.workerType === 'Contractor (1099)';
   $('#view').innerHTML = '<div class="narrow"><button class="btn ghost backbtn" id="pfback">← Back</button>' + profileUpdatesBanner(me) + '<div class="card"><div class="pfhead">' + av(p, 'xl') + '<div class="grow"><div style="font-size:20px;font-weight:800">' + esc(p.name) + '</div><div class="muted small">' + esc([p.position, p.department].filter(Boolean).join(' · ')) + '</div>' +
     '<button class="btn sec sm" id="pfph" style="margin-top:8px">' + (p.photoV ? 'Change or remove headshot' : 'Add a headshot') + '</button></div></div></div>' +
-    '<div class="card"><h3>Contact</h3><dl class="pf">' + row('Work email', p.email) + row('Phone', p.phone) + '</dl></div>' +
+    '<div class="card"><h3>Contact</h3><dl class="pf">' + row('Work email', p.email) + row('Personal email', p.personalEmail) + row('Phone', p.phone) + '</dl></div>' +
     '<div class="card"><h3>' + (multi ? 'This job' : 'Job') + '</h3><dl class="pf">' + row('Role', roleLabel(me)) + row('Department', p.department) + row('Position', p.position) +
     (pres ? '' : row('Reports to', me.reportsToName)) + row('Home location', me.homeLocationName || 'None / travels') + row('Start date', p.startDate ? fmtDate(p.startDate, { weekday: undefined, year: 'numeric' }) : '') + '</dl>' +
     (multi ? '<p class="muted tiny" style="margin:10px 0 0">You have ' + me.jobs.length + ' jobs. To see another one, use <b>Switch job</b> in the menu.</p>' : '') + '</div>' +
@@ -576,10 +722,10 @@ function viewProfile() {
   if (!pres) call('listProfileRequests', { mine: true }).then(function (rows) {
     if (!rows.length || !$('#pfmine')) return;
     $('#pfmine').innerHTML = '<div class="card"><h3>My change requests</h3>' + rows.map(function (q) {
-      return '<div class="shift"><div class="row"><div class="grow"><div class="b">' + esc(q.topic) + '</div><div class="small">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + (q.status === 'Open' ? 'Waiting on an Admin' : q.status === 'Approved' ? 'Changed' : q.status) + '</span></div>' +
+      return '<div class="shift" data-rq="' + esc(q.id) + '"><div class="row"><div class="grow"><div class="b">' + esc(q.topic) + '</div><div class="small">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + (q.status === 'Open' ? 'Waiting on an Admin' : q.status === 'Approved' ? 'Changed' : q.status) + '</span></div>' +
         threadHtml(q) + (q.status === 'Declined' ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" data-pdisp="' + q.id + '">Dispute</button></div>' : '') + '</div>';
     }).join('') + '</div>';
-    bindRequestButtons();
+    bindRequestButtons(); focusOn($('#pfmine'));
   }).catch(function () {});
 }
 function requestProfile() {
@@ -696,10 +842,10 @@ function viewHistory() {
     if (!rows.length) return;
     if (!$('#myreq')) return;
     $('#myreq').innerHTML = '<div class="card" style="margin-top:16px"><h3>My fix requests</h3>' + rows.map(function (q) {
-      return '<div class="shift"><div class="row"><div class="grow"><div class="b">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + (q.status === 'Open' ? 'Waiting on manager' : q.status) + '</span></div>' +
+      return '<div class="shift" data-rq="' + esc(q.id) + '"><div class="row"><div class="grow"><div class="b">' + esc(q.note) + '</div><div class="muted tiny">Sent ' + esc(q.createdAt) + '</div></div><span class="badge ' + (q.status === 'Approved' ? 'bg-g' : q.status === 'Declined' ? 'bg-r' : 'bg-a') + '">' + (q.status === 'Open' ? 'Waiting on manager' : q.status) + '</span></div>' +
         threadHtml(q) + (q.status === 'Declined' ? '<div class="row" style="margin-top:8px"><button class="btn sec sm" data-disp="' + q.id + '">Dispute</button></div>' : '') + '</div>';
     }).join('') + '</div>';
-    bindRequestButtons();
+    bindRequestButtons(); focusOn($('#myreq'));
   }).catch(function () {});
 }
 
@@ -718,7 +864,8 @@ function checkBuild() {
   }).catch(function () {});
 }
 checkBuild();
-document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkBuild(); });
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { checkBuild(); refreshNotes(); } });
+setInterval(function () { if (document.visibilityState === 'visible') refreshNotes(); }, 300000);
 
 // Keep the tab bar right under the header, whatever the header's height on this screen.
 function fitNav() { var t = $('.top'); if (t) document.documentElement.style.setProperty('--toph', t.offsetHeight + 'px'); }
